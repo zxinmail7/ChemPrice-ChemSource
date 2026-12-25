@@ -61,8 +61,32 @@ def test_reflect_sourcing_empty_auto_relaxes_filters(monkeypatch):
     assert "SOURCING_EMPTY_RELAXED" in codes
     assert codes["SOURCING_EMPTY_RELAXED"]["auto_fixed"] is True
     assert len(res["result"]["suppliers"]) > 0
+    # 只能放宽地区，绝不能放宽法定危化资质红线
+    for s in res["result"]["suppliers"]:
+        assert "危险化学品" in s["qualification"]
     assert res["result"]["meta"].get("sourcing_relaxed") is True
     assert any("放宽" in w for w in res["warnings"])
+
+
+def test_reflect_bid_disqualifies_unqualified_low_price_bidder(monkeypatch):
+    monkeypatch.setenv("LLM_API_KEY", "")
+    res = agent_engine.run(
+        "帮我对甲醇投标进行评标",
+        params={
+            "material": "甲醇",
+            "bids": [
+                {"supplier": "低价无证厂", "price": 1800, "qualification": "无资质", "credit": "AAA"},
+                {"supplier": "合规持证厂", "price": 2600, "qualification": "危险化学品经营许可证", "credit": "AA"},
+            ],
+        },
+    )
+    ranking = res["result"]["evaluation"]["ranking"]
+    assert ranking[0]["supplier"] == "合规持证厂"
+    assert ranking[0]["disqualified"] is False
+    assert ranking[1]["supplier"] == "低价无证厂"
+    assert ranking[1]["disqualified"] is True
+    codes = {i["code"] for i in res["reflection"]["issues"]}
+    assert "UNQUALIFIED_BIDDER" in codes
 
 
 def test_reflect_bid_evaluate_warnings_and_error(monkeypatch):
@@ -168,8 +192,12 @@ def test_reflect_composite_json_safe(monkeypatch):
     res = agent_engine.run("帮我找华东地区有危化证的甲醇供应商，并起草一份100吨公开招标书")
     assert res["ok"] is True
     assert res["reflection"]["passed"] is True
-    assert len(res["result"]["suppliers"]) > 0
-    assert res["result"]["meta"].get("sourcing_relaxed") is True
+    sups = res["result"]["suppliers"]
+    assert len(sups) > 0
+    # 精准命中真实华东持证供应商，不再触发放宽也不混入无证企业
+    assert not res["result"]["meta"].get("sourcing_relaxed")
+    for s in sups:
+        assert "危险化学品" in s["qualification"]
     assert "补充商务与质量验收条款" in res["result"]["document"]
 
     dumped = json.dumps(res, ensure_ascii=False, allow_nan=False)

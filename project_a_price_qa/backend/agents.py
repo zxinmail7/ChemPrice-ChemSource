@@ -252,12 +252,24 @@ def stream_answer(question, history=None, top_k=3):
 # ---------------------------------------------------------------
 # 2. 价格预测（历史均价 + 线性回归趋势）
 # ---------------------------------------------------------------
-def predict_price(material, days=30):
+def _norm_spec(val):
+    return str(val or "").strip().lower().replace("％", "%")
+
+
+def predict_price(material, days=30, spec=None):
     if days is None or int(days) < 2:
         return {"material": material, "error": "预测回看天数至少需要 2 天"}
     safe_days = min(int(days), 365)
     df = DATA["prices"]
-    sub = df[df["material"] == material].sort_values("date").tail(safe_days)
+    sub = df[df["material"] == material].sort_values("date")
+    if spec and str(spec).strip() and not sub.empty:
+        req_norm = _norm_spec(spec)
+        matched = sub[sub["spec"].astype(str).map(
+            lambda s: req_norm == _norm_spec(s) or req_norm.rstrip("%") == _norm_spec(s).rstrip("%")
+        )]
+        if not matched.empty:
+            sub = matched
+    sub = sub.tail(safe_days)
     if sub.empty:
         return {"material": material, "error": "未找到该原料的价格数据"}
     prices = sub["price"].tolist()
@@ -282,10 +294,16 @@ def predict_price(material, days=30):
 
 
 def refresh_price_cache(csv_path=None):
-    """热刷新内存行情缓存，并清空排序后的原料列表缓存。"""
+    """热刷新内存行情缓存，并同步清空 agents 与 router 的原料列表缓存。"""
     global _SORTED_MATERIALS
     summary = reload_prices(csv_path)
     _SORTED_MATERIALS = None
+    try:
+        import router as router_mod
+        router_mod._SORTED_MATERIALS = None
+        router_mod._DATA = None
+    except Exception:
+        pass
     return summary
 
 

@@ -55,7 +55,21 @@ class ProcurementState(TypedDict, total=False):
 def sourcing_node(state: ProcurementState) -> ProcurementState:
     _, plan, _ = agent_planner.make_plan(state["query"])
     ext = plan["extracted_params"]
-    mat = ext.get("material") or "甲醇"
+    mat = (ext.get("material") or "").strip()
+    notes = list(state.get("compliance_notes") or [])
+    if not mat:
+        notes.append("未识别到具体化工原料名称，跳过寻源与标书生成（避免静默代入默认原料）")
+        return {
+            **state,
+            "material": "",
+            "params": ext,
+            "suppliers": [],
+            "compliance_notes": notes,
+            "market": {},
+            "tender_history": {},
+            "trace_nodes": list(state.get("trace_nodes") or []) + ["sourcing_node"],
+        }
+
     sres = agent_tools.search_suppliers_filtered(
         mat,
         top_k=ext.get("top_k", 5),
@@ -64,12 +78,27 @@ def sourcing_node(state: ProcurementState) -> ProcurementState:
         min_credit=ext.get("min_credit"),
     )
     suppliers = sres.get("suppliers") or []
-    notes = list(state.get("compliance_notes") or [])
+    qual = ext.get("qualification")
     if not suppliers and sres.get("unfiltered_count", 0) > 0:
-        # 与 agent_reflector 对齐：严苛筛选零命中时自动放宽地区/资质，避免空名单
-        relaxed = agent_tools.search_suppliers_filtered(mat, top_k=ext.get("top_k", 5))
-        suppliers = relaxed.get("suppliers") or []
-        notes.append(f"寻源放宽：原地区/资质条件命中 0 家，已自动放宽返回「{mat}」候补供应商 {len(suppliers)} 家")
+        is_statutory = agent_reflector._is_hazmat(mat) or bool(
+            qual and any(k in qual for k in ("危化", "危险化学品", "安全", "安许"))
+        )
+        if qual:
+            relaxed = agent_tools.search_suppliers_filtered(
+                mat, top_k=ext.get("top_k", 5), qualification=qual
+            )
+            suppliers = relaxed.get("suppliers") or []
+            if suppliers:
+                notes.append(
+                    f"寻源放宽：已保留法定资质「{qual}」仅放宽地区/信用，返回「{mat}」持证供应商 {len(suppliers)} 家"
+                )
+            elif is_statutory:
+                notes.append(f"合规红线：「{mat}」全库无持有「{qual}」供应商，拒绝放宽法定资质")
+        elif not is_statutory:
+            relaxed = agent_tools.search_suppliers_filtered(mat, top_k=ext.get("top_k", 5))
+            suppliers = relaxed.get("suppliers") or []
+            notes.append(f"寻源放宽：原地区条件命中 0 家，已放宽返回「{mat}」候补供应商 {len(suppliers)} 家")
+
     mres = agent_tools.get_market_with_fallback(mat, 30)
     hist = mres.get("local_reference") or agent_tools.lookup_tender_history(mat, limit=5)
     return {
@@ -85,10 +114,14 @@ def sourcing_node(state: ProcurementState) -> ProcurementState:
 
 
 def compliance_node(state: ProcurementState) -> ProcurementState:
-    mat = state.get("material") or ""
+    mat = (state.get("material") or "").strip()
     notes = list(state.get("compliance_notes") or [])
-    if agent_reflector._is_hazmat(mat):
+    if not mat:
+        notes.append("缺少明确采购原料，无法执行危化品合规核验")
+    elif agent_reflector._is_hazmat(mat):
         notes.append(f"危化品预检：「{mat}」须在标书中要求危险化学品经营许可证、MSDS/SDS 与危货道路运输资质")
+        if agent_reflector._is_precursor(mat):
+            notes.append(f"易制毒预检：「{mat}」须同步办理易制毒化学品购买与运输备案证明")
     else:
         notes.append(f"常规化工品预检：「{mat}」须提供营业执照与近三年供货业绩")
     return {
@@ -100,22 +133,41 @@ def compliance_node(state: ProcurementState) -> ProcurementState:
 
 def tender_node(state: ProcurementState) -> ProcurementState:
     ext = state.get("params") or {}
-    mat = state.get("material") or "甲醇"
-    draft = agent_tools.generate_tender_draft({
-        "material": mat,
-        "quantity": str(ext.get("quantity") or "100"),
-        "unit": str(ext.get("unit") or "吨"),
-        "purchaser": str(ext.get("purchaser") or "XX化工有限公司"),
-        "budget": str(ext.get("budget") or ""),
-        "method": str(ext.get("method") or "公开招标"),
-        "deadline": str(ext.get("deadline") or "20"),
-    })
-    doc = _enhance_tender_document(
-        draft.get("document", ""),
-        ext,
-        state.get("market"),
-        state.get("tender_history"),
-    )
+    mat = (state.get("material") or "").strip()
+    if not mat:
+        return {
+            **state,
+            "document": "",
+            "trace_nodes": list(state.get("trace_nodes") or []) + ["tender_node"],
+        }
+
+    # 若属于 Reflection 回炉修订，基于上一轮修正稿继续补充未解决项，而非丢弃重来
+    existing_doc = (state.get("document") or "").strip()
+    if int(state.get("retries") or 0) > 0 and existing_doc:
+        unfixed = [
+            i.get("message")
+            for i in ((state.get("reflection") or {}).get("issues") or [])
+            if not i.get("auto_fixed") and i.get("message")
+        ]
+        doc = existing_doc
+        if unfixed and "### 复核补充说明" not in doc:
+            doc += "\n### 复核补充说明（回炉修订）\n" + "\n".join(f"- {m}" for m in unfixed) + "\n"
+    else:
+        draft = agent_tools.generate_tender_draft({
+            "material": mat,
+            "quantity": str(ext.get("quantity") or "100"),
+            "unit": str(ext.get("unit") or "吨"),
+            "purchaser": str(ext.get("purchaser") or "XX化工有限公司"),
+            "budget": str(ext.get("budget") or ""),
+            "method": str(ext.get("method") or "公开招标"),
+            "deadline": str(ext.get("deadline") or "20"),
+        })
+        doc = _enhance_tender_document(
+            draft.get("document", ""),
+            ext,
+            state.get("market"),
+            state.get("tender_history"),
+        )
     return {
         **state,
         "document": doc,

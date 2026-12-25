@@ -4,6 +4,7 @@
 拆分自原单体项目 main.py：只保留智能寻源 / 招标文件生成 / 智能评标相关端点，
 新增 GET /api/market/{material}（封装项目 A 的行情，A 不可达时降级）。
 """
+import contextvars
 import hmac
 import json
 import os
@@ -14,7 +15,7 @@ from dotenv import load_dotenv
 # 先加载项目根目录的 .env，再导入读取环境变量的模块
 load_dotenv(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".env"))
 
-from fastapi import Body, FastAPI, HTTPException, Query
+from fastapi import Body, FastAPI, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
@@ -109,32 +110,48 @@ class _TraceASGI:
 
 
 API_TOKEN = os.getenv("API_TOKEN", "").strip()
+ADMIN_API_TOKEN = os.getenv("ADMIN_API_TOKEN", "").strip()
+_ADMIN_PATH_PREFIXES = ("/api/admin/", "/api/cost/reset")
 
 
 def _active_api_token():
     return API_TOKEN.strip() or os.getenv("API_TOKEN", "").strip()
 
 
+def _active_admin_token():
+    return ADMIN_API_TOKEN.strip() or os.getenv("ADMIN_API_TOKEN", "").strip()
+
+
+def _extract_token_from_headers(headers_map) -> str:
+    auth = (headers_map.get("authorization") or "").strip()
+    token = (headers_map.get("x-api-token") or "").strip()
+    return (auth[7:] if auth[:7].lower() == "bearer " else token).strip()
+
+
 class _AuthASGI:
-    """可选 API 鉴权：设置了 API_TOKEN 时，/api/* 请求（OPTIONS 预检除外）必须带 Bearer 或 X-API-Token。"""
+    """可选 API 鉴权：设置了 API_TOKEN 时，/api/* 请求（OPTIONS 预检除外）必须带 Bearer 或 X-API-Token；
+    若设置了 ADMIN_API_TOKEN，则管理接口（如 /api/cost/reset）强制使用 ADMIN_API_TOKEN 校验。"""
 
     def __init__(self, app):
         self.inner = app
 
     async def __call__(self, scope, receive, send):
+        path = scope.get("path", "")
         if (
             scope.get("type") != "http"
             or scope.get("method", "").upper() == "OPTIONS"
-            or not scope.get("path", "").startswith("/api/")
+            or not path.startswith("/api/")
         ):
             return await self.inner(scope, receive, send)
-        expected = _active_api_token()
+        is_admin_path = any(path.startswith(p) for p in _ADMIN_PATH_PREFIXES)
+        admin_tok = _active_admin_token()
+        expected = admin_tok if (is_admin_path and admin_tok) else _active_api_token()
         if not expected:
             return await self.inner(scope, receive, send)
         headers = dict(scope.get("headers") or [])
-        auth = headers.get(b"authorization", b"").decode()
-        token = headers.get(b"x-api-token", b"").decode()
-        supplied = (auth[7:] if auth.startswith("Bearer ") else token).strip()
+        auth = headers.get(b"authorization", b"").decode("latin-1", errors="ignore").strip()
+        token = headers.get(b"x-api-token", b"").decode("latin-1", errors="ignore").strip()
+        supplied = (auth[7:] if auth[:7].lower() == "bearer " else token).strip()
         if not hmac.compare_digest(supplied.encode("utf-8"), expected.encode("utf-8")):
             body = json.dumps({"detail": "unauthorized"}).encode()
             await send({"type": "http.response.start", "status": 401,
@@ -283,9 +300,24 @@ def cost_reset():
 
 
 @app.get("/api/agent/runs")
-def list_agent_runs(session_id: Optional[str] = None, limit: int = 20):
-    """列出最近的长任务执行与断点状态摘要。"""
-    return {"runs": session_store.list_runs(session_id=session_id, limit=limit)}
+def list_agent_runs(request: Request, session_id: Optional[str] = None, limit: int = 20):
+    """列出最近的长任务执行与断点状态摘要（非管理员必须传 session_id，禁止无条件拉取他人任务）。"""
+    clean_sid = (session_id or "").strip()
+    if clean_sid:
+        return {"runs": session_store.list_runs(session_id=clean_sid, limit=limit)}
+
+    admin_tok = _active_admin_token()
+    supplied = _extract_token_from_headers({k.lower(): v for k, v in request.headers.items()})
+    is_admin = bool(admin_tok and supplied and hmac.compare_digest(supplied.encode("utf-8"), admin_tok.encode("utf-8")))
+    if is_admin:
+        return {"runs": session_store.list_runs(session_id=None, limit=limit)}
+
+    if _active_api_token() or admin_tok:
+        raise HTTPException(
+            status_code=400,
+            detail={"code": "SESSION_ID_REQUIRED", "message": "非管理员查询必须传入 session_id"},
+        )
+    return {"runs": []}
 
 
 @app.get("/api/agent/runs/{run_id}")
@@ -308,6 +340,21 @@ def agent_run(req: AgentRunReq):
         session_id=req.session_id,
         resume=req.resume,
     )
+
+
+def _context_stream(gen_factory):
+    """为同步 SSE 生成器绑定独立 ContextVar 上下文，确保跨 yield 线程池切换不串账。"""
+    ctx = contextvars.copy_context()
+    it = ctx.run(gen_factory)
+    try:
+        while True:
+            try:
+                chunk = ctx.run(next, it)
+            except StopIteration:
+                break
+            yield chunk
+    finally:
+        ctx.run(it.close)
 
 
 @app.post("/api/agent/stream")
@@ -333,7 +380,7 @@ def agent_stream(req: AgentRunReq):
             yield f"event: error\ndata: {json.dumps(err_body, ensure_ascii=False)}\n\n"
 
     return StreamingResponse(
-        event_gen(),
+        _context_stream(event_gen),
         media_type="text/event-stream; charset=utf-8",
         headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
     )

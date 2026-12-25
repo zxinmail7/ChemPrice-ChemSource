@@ -43,6 +43,25 @@ _SUPPLIER_COLS = [
     "qualification", "credit_rating", "contact",
 ]
 
+_QUAL_SYNONYMS = {
+    "危化": ("危险化学品", "危化"),
+    "危化证": ("危险化学品", "危化"),
+    "危险化学品经营许可证": ("危险化学品", "危化"),
+    "安许": ("安全生产许可证", "安全生产"),
+    "安许证": ("安全生产许可证", "安全生产"),
+    "安全生产许可证": ("安全生产许可证", "安全生产"),
+}
+
+
+def _qual_keywords(qual):
+    q = (qual or "").strip()
+    if not q:
+        return ()
+    for key, syns in _QUAL_SYNONYMS.items():
+        if q == key or key in q:
+            return syns
+    return (q,)
+
 
 def _clean_str(val, default=""):
     if val is None or pd.isna(val):
@@ -230,9 +249,12 @@ def search_suppliers_filtered(material, top_k=10, province=None, qualification=N
         filtered = filtered[loc_mask]
 
     if qual and not filtered.empty:
-        filtered = filtered[
-            filtered["qualification"].astype(str).str.contains(qual, na=False, regex=False)
-        ]
+        q_keys = _qual_keywords(qual)
+        q_series = filtered["qualification"].astype(str)
+        q_mask = pd.Series(False, index=filtered.index)
+        for kw in q_keys:
+            q_mask = q_mask | q_series.str.contains(kw, na=False, regex=False)
+        filtered = filtered[q_mask]
 
     if credit_req and not filtered.empty:
         min_score = _CREDIT_ORDER.get(credit_req, 0)

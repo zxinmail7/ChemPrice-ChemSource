@@ -8,12 +8,14 @@
   3. 单价必须由环境变量配置（LLM_PRICE_IN_PER_M / LLM_PRICE_OUT_PER_M 或 GPU_PRICE_PER_HOUR），
      未配置时金额恒为 0 并标 priced=False，绝不虚构账单。
 """
+from contextvars import ContextVar
 import os
 import threading
 import time
 
 _LOCK = threading.Lock()
-_LOCAL = threading.local()
+_BUCKET_VAR: ContextVar = ContextVar("b_usage_bucket", default=None)
+_LABEL_VAR: ContextVar = ContextVar("b_usage_label", default="unknown")
 
 
 def _looks_local(url: str) -> bool:
@@ -33,7 +35,14 @@ def basis() -> str:
     mode = os.getenv("LLM_COST_MODE", "auto").strip().lower()
     if mode in ("token", "gpu"):
         return mode
-    return "gpu" if _looks_local(os.getenv("LLM_BASE_URL", "")) else "token"
+    raw_url = os.getenv("LLM_BASE_URL", "").strip()
+    if not raw_url:
+        try:
+            import llm_client
+            raw_url = (llm_client._config().get("base_url") or "").strip()
+        except Exception:
+            raw_url = ""
+    return "gpu" if _looks_local(raw_url) else "token"
 
 
 def pricing() -> dict:
@@ -114,9 +123,9 @@ def _merge(dst: dict, src: dict) -> None:
 
 
 def begin(label: str = "unknown") -> None:
-    """开始一次请求/任务级计量。"""
-    _LOCAL.bucket = _blank()
-    _LOCAL.label = label
+    """开始一次请求/任务级计量（ContextVar 隔离，支持异步/流式并发不串账）。"""
+    _BUCKET_VAR.set(_blank())
+    _LABEL_VAR.set(label)
     with _LOCK:
         _GLOBAL["requests"] += 1
         _GLOBAL_BY_LABEL.setdefault(label, _blank())["requests"] += 1
@@ -131,11 +140,11 @@ def observe(
     error=None,
 ) -> dict:
     """记录一次真实 LLM 调用（支持同一任务内规划+自检多次调用）。"""
-    b = getattr(_LOCAL, "bucket", None)
+    b = _BUCKET_VAR.get()
     if b is None:
         b = _blank()
-        _LOCAL.bucket = b
-        _LOCAL.label = "unknown"
+        _BUCKET_VAR.set(b)
+        _LABEL_VAR.set("unknown")
 
     b["calls"] += 1
     first_call = b["calls"] == 1
@@ -181,7 +190,7 @@ def observe(
     if model:
         delta["models"][model] = 1
 
-    label = getattr(_LOCAL, "label", None) or "unknown"
+    label = _LABEL_VAR.get() or "unknown"
     with _LOCK:
         _merge(_GLOBAL, delta)
         _merge(_GLOBAL_BY_LABEL.setdefault(label, _blank()), delta)
@@ -197,9 +206,9 @@ def observe(
 
 def end(tier: str = None) -> dict:
     """结束一次请求计量；若本次未触发任何 LLM 调用则记为 offline_rule_requests。"""
-    b = getattr(_LOCAL, "bucket", None)
-    label = getattr(_LOCAL, "label", None) or "unknown"
-    _LOCAL.bucket = None
+    b = _BUCKET_VAR.get()
+    label = _LABEL_VAR.get() or "unknown"
+    _BUCKET_VAR.set(None)
     if b is None:
         return dict(_blank(), label=label, tier=tier)
     if b["calls"] == 0:
@@ -243,4 +252,4 @@ def reset() -> None:
         _GLOBAL = _blank()
         _GLOBAL_BY_LABEL.clear()
         _STARTED_AT = time.time()
-    _LOCAL.bucket = None
+    _BUCKET_VAR.set(None)

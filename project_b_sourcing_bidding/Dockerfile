@@ -4,6 +4,8 @@ WORKDIR /build
 COPY frontend/package*.json ./
 RUN npm ci
 COPY frontend/ ./
+ARG VITE_PEER_APP_URL=""
+ENV VITE_PEER_APP_URL=$VITE_PEER_APP_URL
 RUN npm run build
 
 # ---- 阶段 2：运行 FastAPI 后端并托管前端 dist ----
@@ -18,6 +20,7 @@ RUN pip install --no-cache-dir -r backend/requirements.txt
 
 COPY backend/ ./backend/
 COPY data/cleaned/ ./data/cleaned/
+COPY data/rag_sample_kb.json ./data/rag_sample_kb.json
 COPY --from=frontend-builder /build/dist /app/frontend/dist
 RUN mkdir -p /app/data/trace
 

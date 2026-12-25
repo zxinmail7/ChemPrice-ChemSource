@@ -29,7 +29,7 @@ def test_planner_sourcing_and_tender_extraction(monkeypatch):
     ext = plan["extracted_params"]
     assert ext["material"] == "甲醇"
     assert ext["province"] == "华东"
-    assert ext["qualification"] == "危化"
+    assert ext["qualification"] == "危险化学品经营许可证"
     assert ext["min_credit"] == "AA"
     assert ext["quantity"] == "200"
     assert ext["unit"] == "吨"

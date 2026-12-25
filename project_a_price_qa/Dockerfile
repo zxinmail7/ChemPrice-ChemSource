@@ -4,6 +4,8 @@ WORKDIR /build
 COPY frontend/package*.json ./
 RUN npm ci
 COPY frontend/ ./
+ARG VITE_PEER_APP_URL=""
+ENV VITE_PEER_APP_URL=$VITE_PEER_APP_URL
 RUN npm run build
 
 # ---- 阶段 2：运行 FastAPI 后端并托管前端 dist ----

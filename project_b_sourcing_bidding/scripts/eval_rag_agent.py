@@ -28,115 +28,12 @@ import agent_engine   # noqa: E402
 import llm_client     # noqa: E402
 import observability  # noqa: E402
 import price_client   # noqa: E402
-
-_EN_NUM_RE = re.compile(r"[A-Za-z0-9_.\-%]+")
-_ZH_BLOCK_RE = re.compile(r"[\u4e00-\u9fff]{2,}")
-_ZH_STOP_BIGRAMS = {"多少", "什么", "如何", "怎么", "哪些", "需要", "可以", "请问", "分别", "是否"}
-_NUMERIC_ONLY_KW_RE = re.compile(r"^[\d.%℃°万千百十]+$")
-
-
-def _tokenize(text):
-    """提取英文/数字词项与中文 2-gram，用于无重型依赖的轻量检索基线。"""
-    s = (text or "").strip()
-    tokens = set()
-    for m in _EN_NUM_RE.findall(s):
-        t = m.lower()
-        if len(t) >= 2 or t.isdigit():
-            tokens.add(t)
-    for blk in _ZH_BLOCK_RE.findall(s):
-        if len(blk) == 2:
-            if blk not in _ZH_STOP_BIGRAMS:
-                tokens.add(blk)
-        else:
-            for i in range(len(blk) - 1):
-                bg = blk[i:i + 2]
-                if bg not in _ZH_STOP_BIGRAMS:
-                    tokens.add(bg)
-    return tokens
+import rag_kb         # noqa: E402
 
 
 def _retrieve_chunks(query, kb_chunks, filters=None, top_k=3):
-    """带元数据过滤与阈值拦截的轻量检索器（返回带 score 的切片列表）。"""
-    flt = dict(filters or {})
-    mat_flt = (flt.get("material") or "").strip()
-    type_flt = (flt.get("doc_type") or "").strip()
-
-    candidates = []
-    for ch in kb_chunks:
-        if type_flt and ch.get("doc_type") != type_flt:
-            continue
-        if mat_flt and ch.get("material") not in (mat_flt, "通用"):
-            continue
-        candidates.append(ch)
-
-    q_tokens = _tokenize(query)
-    if not q_tokens or not candidates:
-        return []
-
-    scored = []
-    for ch in candidates:
-        doc_text = f"{ch.get('title', '')} {' '.join(ch.get('keywords') or [])} {ch.get('content', '')}"
-        doc_tokens = _tokenize(doc_text)
-        overlap = q_tokens & doc_tokens
-        if not overlap:
-            continue
-
-        score = len(overlap) / max(len(q_tokens), 1)
-        kw_bonus = 0.0
-        q_lower = query.lower()
-        for kw in (ch.get("keywords") or []):
-            if kw.lower() in q_lower:
-                # 纯数字/百分比关键词（如 "30%"）区分度较弱，降权以防超纲制度误召回
-                kw_bonus += 0.08 if _NUMERIC_ONLY_KW_RE.match(kw.strip()) else 0.35
-        mat = (ch.get("material") or "").strip()
-        if mat and mat != "通用" and mat in query:
-            kw_bonus += 0.5
-        total_score = round(score + kw_bonus, 4)
-        if total_score >= 0.25:
-            enriched = dict(ch)
-            enriched["score"] = total_score
-            scored.append((total_score, enriched))
-
-    scored.sort(key=lambda x: -x[0])
-    return [item[1] for item in scored[:top_k]]
-
-
-def _generate_rag_answer(query, retrieved, use_llm=False):
-    """生成 RAG 回答：无资料时严格拒答；有资料时默认抽取原文或调 LLM 严格作答。"""
-    if not retrieved:
-        return "未找到相关化工资料依据，无法回答该问题，请核实原料名称或补充知识库文档。"
-
-    if use_llm and llm_client.is_configured():
-        ctx_text = "\n\n".join(
-            f"[{c['id']}] {c['title']}（{c['material']} / {c['doc_type']}，相关分 {c.get('score')}）：{c['content']}"
-            for c in retrieved
-        )
-        resp = llm_client.chat(
-            [
-                {
-                    "role": "system",
-                    "content": (
-                        "你是化工采购知识库问答助手。请根据下方【参考资料】完整回答用户问题：\n"
-                        "1. 直接摘录并整合参考资料中的核心结论、具体数字（温度、百分比、金额、时限、家数）以及原文专业术语和合规原话，不要省略关键细节；\n"
-                        "2. 只能依据参考资料作答，严禁编造资料中没有的价格或制度；\n"
-                        "3. 只有当参考资料与用户问题完全无关时，才回复“未找到相关资料，无法回答”。"
-                    ),
-                },
-                {
-                    "role": "user",
-                    "content": (
-                        f"【参考资料】\n{ctx_text}\n\n"
-                        f"【用户问题】{query}\n\n"
-                        "请依据上述参考资料直接作答，完整保留资料中的数字、专有名词、要求与禁止条款："
-                    ),
-                },
-            ],
-            temperature=0.1,
-        )
-        if resp["ok"] and resp.get("content"):
-            return resp["content"].strip()
-
-    return "\n".join(f"【{c['title']}】{c['content']}" for c in retrieved)
+    """薄封装：直接委托 backend/rag_kb.py，保持既有测试符号兼容。"""
+    return rag_kb.retrieve(query, filters=filters, top_k=top_k, kb_chunks=kb_chunks)
 
 
 def _norm(text):
@@ -152,8 +49,8 @@ def _eval_rag(rag_cases, kb_chunks, top_k=3, use_llm=False):
             f"eval_rag:{c['id']}",
             input_data={"query": c["query"], "filters": c.get("filters") or {}},
         )
-        retrieved = _retrieve_chunks(
-            c["query"], kb_chunks, filters=c.get("filters"), top_k=top_k
+        retrieved = rag_kb.retrieve(
+            c["query"], filters=c.get("filters"), top_k=top_k, kb_chunks=kb_chunks
         )
         observability.record_rag_span(
             query=c["query"],
@@ -161,7 +58,7 @@ def _eval_rag(rag_cases, kb_chunks, top_k=3, use_llm=False):
             docs=retrieved,
             duration_ms=(time.perf_counter() - t0) * 1000,
         )
-        answer = _generate_rag_answer(c["query"], retrieved, use_llm=use_llm)
+        answer = rag_kb.generate_answer(c["query"], retrieved, use_llm=use_llm)
         latency_ms = round((time.perf_counter() - t0) * 1000, 2)
         sess.finish(output={"retrieved_ids": [d["id"] for d in retrieved], "answer": answer[:160]})
 
@@ -224,8 +121,12 @@ def _eval_rag(rag_cases, kb_chunks, top_k=3, use_llm=False):
 
 def _eval_agent(agent_cases, live_project_a=False, base_project_a_url=""):
     rows = []
+    skipped_live = []
     for c in agent_cases:
         forced = c.get("force_project_a_mode")
+        if forced == "live" and not live_project_a:
+            skipped_live.append(c["id"])
+            continue
         if forced == "live":
             price_client.BASE_URL = base_project_a_url or "http://127.0.0.1:8010"
         elif forced == "degraded":
@@ -335,6 +236,7 @@ def _eval_agent(agent_cases, live_project_a=False, base_project_a_url=""):
     n = len(rows) or 1
     return {
         "total": len(rows),
+        "skipped_live": skipped_live,
         "tool_acc_rate": round(sum(1 for r in rows if r["tool_ok"]) / n * 100, 1),
         "param_acc_rate": round(sum(r["param_acc"] for r in rows) / n * 100, 1),
         "completion_rate": round(sum(1 for r in rows if r["completed"]) / n * 100, 1),
@@ -389,6 +291,7 @@ def main():
     ap.add_argument("--top-k", type=int, default=3)
     ap.add_argument("--live-project-a", action="store_true", help="开启后保留项目 A 地址进行实时联调评测")
     ap.add_argument("--use-llm", action="store_true", help="已配置 LLM_API_KEY 时用大模型生成 RAG 回答")
+    ap.add_argument("--strict", action="store_true", help="严格门禁：任一 RAG 或 Agent 用例失败即返回非零退出码")
     ap.add_argument("--out", default="", help="导出 Markdown 基线报告路径")
     args = ap.parse_args()
 
@@ -400,8 +303,7 @@ def main():
     try:
         with open(args.dataset, encoding="utf-8") as f:
             ds = json.load(f)
-        with open(args.kb, encoding="utf-8") as f:
-            kb_chunks = json.load(f)["chunks"]
+        kb_chunks = rag_kb.load_kb(args.kb, force_reload=True)
 
         rag_summary = _eval_rag(
             ds.get("rag_cases") or [],
@@ -453,6 +355,9 @@ def main():
             f"tool_ok={r['tool_ok']}  param_acc={r['param_acc']}  "
             f"done={r['completed']}  {r['latency_ms']}ms{extra}"
         )
+
+    if agent_summary.get("skipped_live"):
+        print(f"    [SKIP] {', '.join(agent_summary['skipped_live'])}（离线模式跳过实连项目 A 用例，加 --live-project-a 启用）")
 
     print(
         f"\n[3] 本地追踪统计：新增 {trace_stats['new_traces']} 条 Trace，"
@@ -515,6 +420,14 @@ def main():
         with open(out_path, "w", encoding="utf-8", newline="\n") as f:
             f.write("\n".join(lines) + "\n")
         print(f"\n基线报告已导出：{out_path}")
+
+    if args.strict:
+        rag_fails = [r["id"] for r in rag_summary["rows"] if not (r["hit"] and r["faithful"] >= 1.0)]
+        agent_fails = [r["id"] for r in agent_summary["rows"] if not (r["tool_ok"] and r["completed"])]
+        if rag_fails or agent_fails:
+            print(f"\n[STRICT FAIL] RAG 失败={rag_fails}，Agent 失败={agent_fails}")
+            return 1
+        print("\n[STRICT PASS] 全部 RAG 与 Agent 评测用例通过")
 
     return 0
 

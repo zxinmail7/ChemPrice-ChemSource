@@ -174,7 +174,7 @@ class LLMClient:
         started = time.perf_counter()
         wall_start = time.time()
         result, usage, err = None, None, None
-        prompt_text = json.dumps(messages[-1:], ensure_ascii=False)
+        prompt_text = json.dumps({"messages": messages, "tools": tools or []}, ensure_ascii=False)
         for attempt in range(self.max_retries + 1):
             try:
                 r = httpx.post(
@@ -211,7 +211,7 @@ class LLMClient:
             error=err,
         )
         u = usage or {}
-        tin = u.get("prompt_tokens") if u.get("prompt_tokens") is not None else usage_meter.estimate_tokens(json.dumps(messages, ensure_ascii=False))
+        tin = u.get("prompt_tokens") if u.get("prompt_tokens") is not None else usage_meter.estimate_tokens(prompt_text)
         out_str = json.dumps(result, ensure_ascii=False) if result else ""
         tout = u.get("completion_tokens") if u.get("completion_tokens") is not None else usage_meter.estimate_tokens(out_str)
         observability.record_generation(

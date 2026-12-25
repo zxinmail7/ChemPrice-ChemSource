@@ -16,13 +16,17 @@ import re
 
 import agent_tools
 import llm_client
+import rag_kb
 
 _HAZMAT_MATERIALS = {
     "甲醇", "乙醇", "硫酸", "盐酸", "硝酸", "液氨", "液碱", "烧碱",
     "双氧水", "甲醛", "丙酮", "甲苯", "二甲苯", "苯乙烯", "环氧丙烷",
     "丁二烯", "正丁醇", "异丙醇", "丙烯酸", "冰醋酸", "纯苯", "乙烯",
     "丙烯", "环氧树脂", "乙二醇", "丙二醇",
+    "苯酚", "磷酸", "甲基丙烯酸甲酯",
 }
+
+_PRECURSOR_MATERIALS = {"硫酸", "盐酸", "甲苯", "丙酮"}
 
 
 def _issue(code, severity, field, message, auto_fixed=False, fix_note=""):
@@ -48,6 +52,15 @@ def _is_hazmat(material):
     if mat in _HAZMAT_MATERIALS:
         return True
     return any(h in mat for h in _HAZMAT_MATERIALS)
+
+
+def _is_precursor(material):
+    mat = (material or "").strip()
+    if not mat:
+        return False
+    if mat in _PRECURSOR_MATERIALS:
+        return True
+    return any(p in mat for p in _PRECURSOR_MATERIALS)
 
 
 def _check_and_fix_document(doc, ext, tender_hist, issues, checked_items):
@@ -100,6 +113,34 @@ def _check_and_fix_document(doc, ext, tender_hist, issues, checked_items):
             auto_fixed=True,
             fix_note="已在资格要求末尾自动追加第 5 条危化品储运与质检合规条款",
         ))
+
+    # 2.5 易制毒化学品购买与运输备案合规条款
+    if _is_precursor(material):
+        checked_items.append("易制毒化学品购买与运输备案合规条款")
+        if "易制毒" not in text:
+            precursor_clause = (
+                "6. 本次采购标的属于易制毒化学品，须严格执行《易制毒化学品管理条例》，"
+                "买卖及承运各方须按规定向公安机关办理易制毒化学品购买备案证明与运输备案证明，"
+                "严禁无证购销及超备案数量交付。"
+            )
+            hazmat_anchor = "承运单位须具备危险货物道路运输资质。"
+            fallback_anchor = "4. 未被列入经营异常名录或严重违法失信名单。"
+            if hazmat_anchor in text:
+                text = text.replace(hazmat_anchor, f"{hazmat_anchor}\n{precursor_clause}", 1)
+            elif fallback_anchor in text:
+                text = text.replace(fallback_anchor, f"{fallback_anchor}\n{precursor_clause}", 1)
+            elif "## 三、" in text:
+                text = text.replace("## 三、", f"{precursor_clause}\n\n## 三、", 1)
+            else:
+                text += f"\n{precursor_clause}\n"
+            issues.append(_issue(
+                "PRECURSOR_COMPLIANCE",
+                "warning",
+                "qualification",
+                f"「{material}」属于第三类易制毒化学品，原资格要求缺少购买与运输备案合规条款",
+                auto_fixed=True,
+                fix_note="已在资格要求中自动补充易制毒化学品购买与运输备案要求",
+            ))
 
     # 3. 采购预算空值自检与历史均价测算
     budget_placeholder = "- 采购预算：详见招标文件"
@@ -185,11 +226,26 @@ def _check_and_fix_document(doc, ext, tender_hist, issues, checked_items):
             fix_note="请采购人确认是否调整为 ≥20 日或改用其他采购方式",
         ))
 
+    # 7. 生产知识库 RAG 合规依据召回（在完成上述正文强制条款自检与补全之后追加，不干扰条款核验）
+    if material and "## 八、法规与知识库参考依据" not in text:
+        rag_docs = rag_kb.retrieve(
+            f"{material} 采购 招标 危化 资质 验收 合规 标准",
+            filters={"material": material},
+            top_k=2,
+        )
+        if rag_docs:
+            checked_items.append("生产知识库（RAG）法规与技术标准依据召回")
+            cite_lines = [
+                f"- [{d.get('id')}] **{d.get('title')}**：{d.get('content')}"
+                for d in rag_docs
+            ]
+            text += "\n## 八、法规与知识库参考依据（RAG 召回）\n" + "\n".join(cite_lines) + "\n"
+
     return text
 
 
 def _check_and_relax_sourcing(plan, step_logs, updated_result, warnings, issues, checked_items):
-    checked_items.append("供应商筛选覆盖度与空结果兜底检查")
+    checked_items.append("供应商筛选覆盖度与法定资质合规红线检查")
     suppliers = updated_result.get("suppliers")
     if suppliers is None or len(suppliers) > 0:
         return
@@ -217,22 +273,75 @@ def _check_and_relax_sourcing(plan, step_logs, updated_result, warnings, issues,
         return
 
     top_k = min(5, int(ext.get("top_k") or 10))
-    qual = ext.get("qualification")
-    prov = ext.get("province")
+    qual = (ext.get("qualification") or "").strip() or None
+    prov = (ext.get("province") or "").strip() or None
+    min_credit = (ext.get("min_credit") or "").strip() or None
+
+    # 法定安全/危化资质红线：当标的为危化品或用户明确要求危化/安许资质时，严禁清空资质推荐无证企业
+    is_statutory = _is_hazmat(mat) or bool(
+        qual and any(k in qual for k in ("危化", "危险化学品", "安全", "安许"))
+    )
 
     relaxed = None
     relax_desc = ""
-    if prov and qual:
-        cand = agent_tools.search_suppliers_filtered(mat, top_k=top_k, qualification=qual)
-        if cand.get("suppliers"):
-            relaxed = cand
-            relax_desc = f"已自动放宽地区限制（原「{prov}」），保留资质「{qual}」为您补充 {len(cand['suppliers'])} 家备选供应商"
 
-    if relaxed is None:
+    # 1. 优先保留资质要求，仅放宽地区 / 信用等级
+    if qual and (prov or min_credit):
+        if prov and min_credit:
+            cand = agent_tools.search_suppliers_filtered(
+                mat, top_k=top_k, province=prov, qualification=qual
+            )
+            if cand.get("suppliers"):
+                relaxed = cand
+                relax_desc = (
+                    f"已保留法定资质「{qual}」与地区「{prov}」，放宽信用等级限制（原 {min_credit}），"
+                    f"补充 {len(cand['suppliers'])} 家持证备选供应商"
+                )
+        if relaxed is None:
+            cand = agent_tools.search_suppliers_filtered(mat, top_k=top_k, qualification=qual)
+            if cand.get("suppliers"):
+                relaxed = cand
+                relax_desc = (
+                    f"已严格保留资质要求「{qual}」，仅放宽地区/信用限制，"
+                    f"为您补充全国范围内 {len(cand['suppliers'])} 家持证备选供应商"
+                )
+
+    # 2. 若属于法定危化/安许资质红线且全库无持证商，绝不清空资质推荐无证企业
+    if relaxed is None and is_statutory and qual:
+        msg = (
+            f"「{mat}」涉及法定安全/危化资质「{qual}」，全库暂未匹配到持证供应商；"
+            f"基于合规红线严禁放宽法定资质或推荐无证企业，请补充持证供应商名录。"
+        )
+        _append_warning(warnings, msg)
+        updated_result["suppliers"] = []
+        updated_result["meta"]["sourcing_relaxed"] = False
+        issues.append(_issue(
+            "SOURCING_STATUTORY_NO_MATCH",
+            "warning",
+            "suppliers",
+            msg,
+            auto_fixed=False,
+            fix_note="严守危化/安许合规红线，拒绝降级推荐无证供应商",
+        ))
+        return
+
+    # 3. 仅非危化且无法定资质要求时，允许放宽至全库备选
+    if relaxed is None and not is_statutory:
         cand = agent_tools.search_suppliers_filtered(mat, top_k=top_k)
         if cand.get("suppliers"):
             relaxed = cand
-            relax_desc = f"已自动放宽地区与资质限制，为您补充全库 {len(cand['suppliers'])} 家「{mat}」备选供应商"
+            relax_desc = f"已自动放宽地区与一般筛选条件，为您补充全库 {len(cand['suppliers'])} 家「{mat}」备选供应商"
+    elif relaxed is None and not qual:
+        # 危化品但用户未指定具体 qual 仅按地区/信用筛选 0 命中：放宽地区/信用，但优先筛持危化/安许证企业
+        for safe_q in ("危险化学品经营许可证", "安全生产许可证"):
+            cand = agent_tools.search_suppliers_filtered(mat, top_k=top_k, qualification=safe_q)
+            if cand.get("suppliers"):
+                relaxed = cand
+                relax_desc = (
+                    f"已放宽地区/信用限制，并按危化品合规要求保留「{safe_q}」筛选，"
+                    f"为您补充 {len(cand['suppliers'])} 家持证备选供应商"
+                )
+                break
 
     if relaxed and relaxed.get("suppliers"):
         updated_result["suppliers"] = relaxed["suppliers"]
@@ -242,10 +351,10 @@ def _check_and_relax_sourcing(plan, step_logs, updated_result, warnings, issues,
 
         if plan.get("task_type") == "sourcing_and_tender":
             updated_result["headline"] = (
-                f"已完成 {mat} 寻源（精确条件 0 命中，已放宽补充 {len(relaxed['suppliers'])} 家备选）与招标文件生成"
+                f"已完成 {mat} 寻源（精确条件 0 命中，已放宽地区/信用补充 {len(relaxed['suppliers'])} 家持证备选）与招标文件生成"
             )
         else:
-            updated_result["headline"] = f"{mat} 精确筛选 0 命中，已自动放宽条件推荐 {len(relaxed['suppliers'])} 家备选供应商"
+            updated_result["headline"] = f"{mat} 精确筛选 0 命中，已自动放宽地区/信用推荐 {len(relaxed['suppliers'])} 家备选供应商"
 
         issues.append(_issue(
             "SOURCING_EMPTY_RELAXED",
@@ -257,8 +366,8 @@ def _check_and_relax_sourcing(plan, step_logs, updated_result, warnings, issues,
         ))
 
 
-def _check_bid_evaluation(updated_result, issues, checked_items):
-    checked_items.append("评标有效投标数与异常价差核验")
+def _check_bid_evaluation(plan, updated_result, issues, checked_items):
+    checked_items.append("评标资格初审、有效投标数与异常价差核验")
     ev = updated_result.get("evaluation")
     if not isinstance(ev, dict) or not ev.get("ranking"):
         issues.append(_issue(
@@ -271,13 +380,64 @@ def _check_bid_evaluation(updated_result, issues, checked_items):
         ))
         return
 
-    ranking = ev["ranking"]
-    if len(ranking) < 3:
+    ext = (plan or {}).get("extracted_params") or {}
+    material = (ext.get("material") or "").strip()
+    require_qual = _is_hazmat(material)
+    unqual_markers = {"无", "暂无", "无资质", "没有", "none", "null", "n/a", "-", "--"}
+
+    ranking = [dict(r) for r in ev["ranking"]]
+    disqualified_names = []
+    for r in ranking:
+        q_raw = str(r.get("qualification") or "").strip().lower()
+        explicitly_unqual = q_raw in unqual_markers
+        missing_hazmat_qual = require_qual and (not q_raw or explicitly_unqual)
+        if r.get("disqualified") or explicitly_unqual or missing_hazmat_qual:
+            r["disqualified"] = True
+            disqualified_names.append(r["supplier"])
+        else:
+            r["disqualified"] = False
+
+    ranking.sort(key=lambda x: (1 if x["disqualified"] else 0, -float(x.get("total") or 0)))
+    ev["ranking"] = ranking
+    qualified = [r for r in ranking if not r["disqualified"]]
+
+    if disqualified_names:
+        if not qualified:
+            ev["advice"] = (
+                f"资格初审拦截：全部投标人（{'、'.join(disqualified_names)}）均缺失「{material or '标的'}」必备资质，"
+                f"禁止定标，须重新组织合规招标。"
+            )
+            issues.append(_issue(
+                "UNQUALIFIED_BIDDER",
+                "error",
+                "bids.qualification",
+                f"所有投标人（{'、'.join(disqualified_names)}）均未通过资格初审（无资质或缺少危化资质），已阻断推荐",
+                auto_fixed=False,
+                fix_note="已全部标记 disqualified=True，禁止任何无证企业成为中标候选人",
+            ))
+        else:
+            winner = qualified[0]
+            ev["advice"] = (
+                f"推荐 {winner['supplier']} 为第一中标候选人，综合得分 {winner['total']}，"
+                f"报价 {winner['price']} 元，价格分 {winner['price_score']}。"
+                f"（已对无必备资质投标人 {'、'.join(disqualified_names)} 执行资格初审否决，不得列为第一中标候选人；"
+                f"最终定标请由评标委员会结合技术标与资质原件人工复核。）"
+            )
+            issues.append(_issue(
+                "UNQUALIFIED_BIDDER",
+                "warning",
+                "bids.qualification",
+                f"投标人 {'、'.join(disqualified_names)} 缺失必备资质或标注无资质，已执行资格初审否决，不得排为第一中标候选人",
+                auto_fixed=True,
+                fix_note=f"已标记 disqualified=True 并重排，当前第一合规候选人为 {winner['supplier']}",
+            ))
+
+    if len(qualified) < 3:
         issues.append(_issue(
             "INSUFFICIENT_BIDDERS",
             "warning",
             "bids",
-            f"当前有效投标人仅 {len(ranking)} 家（公开招标法定通常需不少于 3 家），请注意流标或转采购方式风险",
+            f"当前通过资格初审的有效投标人仅 {len(qualified)} 家（公开招标法定通常需不少于 3 家），请注意流标或转采购方式风险",
             auto_fixed=False,
             fix_note="",
         ))
@@ -385,7 +545,7 @@ def reflect(plan, step_logs, result, warnings, mode="rule_fallback"):
             _check_and_relax_sourcing(plan, step_logs or [], updated, warnings, issues, checked_items)
 
         if task_type == "bid_evaluate":
-            _check_bid_evaluation(updated, issues, checked_items)
+            _check_bid_evaluation(plan, updated, issues, checked_items)
 
         if task_type == "market":
             _check_market(updated, issues, checked_items)

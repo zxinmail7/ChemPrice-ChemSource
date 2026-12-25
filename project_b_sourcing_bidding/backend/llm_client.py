@@ -145,6 +145,14 @@ def _record_gen(model, messages, output=None, usage=None, duration_ms=None, stat
         pass
 
 
+def _chat_url(base_url):
+    """兼容末尾带或不带 /v1 的 OpenAI 兼容网关地址（如 https://api.deepseek.com）。"""
+    base = (base_url or "").strip().rstrip("/")
+    if base.endswith("/v1"):
+        return f"{base}/chat/completions"
+    return f"{base}/v1/chat/completions"
+
+
 def chat(messages, temperature=0.2, json_mode=False, timeout=None):
     """调用 OpenAI 兼容 /chat/completions 接口。
 
@@ -162,7 +170,7 @@ def chat(messages, temperature=0.2, json_mode=False, timeout=None):
         }
 
     req_timeout = cfg["timeout"] if timeout is None else float(timeout)
-    url = f"{cfg['base_url']}/chat/completions"
+    url = _chat_url(cfg["base_url"])
     headers = {
         "Authorization": f"Bearer {cfg['api_key']}",
         "Content-Type": "application/json",

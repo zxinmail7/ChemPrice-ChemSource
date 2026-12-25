@@ -36,15 +36,34 @@ contextvar 的传播假设，也不会被并发请求互相污染。
 若服务端开了 continuous batching，一张卡同时服务多个请求，则单请求的实际
 GPU 占用低于其墙钟时长，此处会高估。
 """
+from contextvars import ContextVar
 import os
 import threading
 import time
 
 _LOCK = threading.Lock()
-_LOCAL = threading.local()
+_BUCKET_VAR: ContextVar = ContextVar("a_usage_bucket", default=None)
+_LABEL_VAR: ContextVar = ContextVar("a_usage_label", default="unknown")
 
-# ---- 计费配置 ----
-_BASIS_CACHE = None
+
+def _effective_base_url():
+    """读取当前生效的大模型 base_url（优先环境变量，留空时回退 llm.llm 实际生效地址）。"""
+    env_url = os.getenv("LLM_BASE_URL", "").strip()
+    if env_url:
+        return env_url
+    try:
+        import llm as llm_mod
+        inst = getattr(llm_mod, "llm", None)
+        if inst is not None and getattr(inst, "base_url", ""):
+            return str(inst.base_url).strip()
+    except Exception:
+        pass
+    provider = os.getenv("LLM_PROVIDER", "deepseek").strip().lower()
+    if provider == "deepseek":
+        return "https://api.deepseek.com"
+    if provider == "openai":
+        return "https://api.openai.com/v1"
+    return ""
 
 
 def _looks_local(url):
@@ -63,16 +82,11 @@ def _looks_local(url):
 
 
 def basis():
-    """当前计费基准：token | gpu"""
-    global _BASIS_CACHE
-    if _BASIS_CACHE:
-        return _BASIS_CACHE
+    """当前计费基准：token | gpu（动态计算，避免不可刷新的模块缓存导致误判）"""
     mode = os.getenv("LLM_COST_MODE", "auto").strip().lower()
     if mode in ("token", "gpu"):
-        _BASIS_CACHE = mode
-    else:
-        _BASIS_CACHE = "gpu" if _looks_local(os.getenv("LLM_BASE_URL", "")) else "token"
-    return _BASIS_CACHE
+        return mode
+    return "gpu" if _looks_local(_effective_base_url()) else "token"
 
 
 def pricing():
@@ -136,13 +150,13 @@ _STARTED_AT = time.time()
 
 
 def begin(label="unknown"):
-    """进入一次请求的计量作用域（同线程内有效）
+    """进入一次请求的计量作用域（ContextVar 隔离，支持流式与并发不串账）
 
     顺带把「请求数」记到全局：这里只是两个整数自增，锁持有时间是微秒级，
     不构成阻塞点（真正的 I/O 都在 observe() 里，且不持锁）。
     """
-    _LOCAL.bucket = _blank()
-    _LOCAL.label = label
+    _BUCKET_VAR.set(_blank())
+    _LABEL_VAR.set(label)
     with _LOCK:
         _GLOBAL["requests"] += 1
         _GLOBAL_BY_LABEL.setdefault(label, _blank())["requests"] += 1
@@ -155,12 +169,12 @@ def observe(prompt=None, completion=None, usage=None, model=None,
     usage: API 原始 usage dict，形如 {"prompt_tokens":..,"completion_tokens":..}
     error: 失败分类字符串（timeout/auth/rate_limit/server/bad_response/network/no_config）
     """
-    b = getattr(_LOCAL, "bucket", None)
+    b = _BUCKET_VAR.get()
     if b is None:
         # 没有显式 begin() 的调用（如脚本直连）也照记，不丢数据
         b = _blank()
-        _LOCAL.bucket = b
-        _LOCAL.label = "unknown"
+        _BUCKET_VAR.set(b)
+        _LABEL_VAR.set("unknown")
 
     b["calls"] += 1
     first_model_call = b["calls"] == 1     # 本次请求的第一次模型调用
@@ -206,7 +220,7 @@ def observe(prompt=None, completion=None, usage=None, model=None,
     if model:
         delta["models"][model] = 1
 
-    label = getattr(_LOCAL, "label", None) or "unknown"
+    label = _LABEL_VAR.get() or "unknown"
     with _LOCK:                      # 唯一一次加锁，且不调用任何加锁函数
         _merge(_GLOBAL, delta)
         _merge(_GLOBAL_BY_LABEL.setdefault(label, _blank()), delta)
@@ -214,13 +228,14 @@ def observe(prompt=None, completion=None, usage=None, model=None,
 
 def end(tier=None):
     """结束请求，返回本次请求的计量结果并清零（不阻塞、不加全局锁）"""
-    b = getattr(_LOCAL, "bucket", None)
-    label = getattr(_LOCAL, "label", None) or "unknown"
-    _LOCAL.bucket = None
-    if b is None:
+    b = _BUCKET_VAR.get()
+    label = _LABEL_VAR.get() or "unknown"
+    _BUCKET_VAR.set(None)
+    if b is None or not b:
         return dict(_blank(), label=label, tier=tier)
 
     out = dict(b)
+    b.clear()
     out["label"] = label
     out["tier"] = tier
     # estimated 只反映「本请求内是否有过估算」，由 observe() 逐次置位
@@ -268,4 +283,4 @@ def reset():
         _GLOBAL = _blank()
         _GLOBAL_BY_LABEL.clear()
         _STARTED_AT = time.time()
-    _LOCAL.bucket = None
+    _BUCKET_VAR.set(None)

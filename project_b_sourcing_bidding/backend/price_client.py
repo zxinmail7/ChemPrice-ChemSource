@@ -72,6 +72,8 @@ def _request(method, path, json_body=None):
         except Exception:
             pass
         return None, None
+    if resp.status_code >= 500:
+        _mark_down()
     try:
         body = resp.json()
     except Exception:
@@ -124,11 +126,13 @@ def market(material, days=30):
     if _in_cooldown():
         return fail(ERR_UNREACHABLE)
 
-    status, body = _request("GET", f"/api/materials/{quote(material)}")
+    status, body = _request("GET", f"/api/materials/{quote(material, safe='')}")
     err = _classify(status, body)
     if err:
         return fail(err)
     profile = body
+    if profile.get("latest_price") is None:
+        return fail(ERR_A_ERROR)
 
     status, body = _request("POST", "/api/tools/predict_price",
                             {"material": material, "days": days})
@@ -136,7 +140,7 @@ def market(material, days=30):
     if err:
         return fail(err)
     forecast = body.get("data")
-    if not isinstance(forecast, dict):
+    if not isinstance(forecast, dict) or forecast.get("predict_next") is None:
         return fail(ERR_A_ERROR)
 
     global _down_until

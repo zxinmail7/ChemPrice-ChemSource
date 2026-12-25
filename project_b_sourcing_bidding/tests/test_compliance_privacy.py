@@ -35,6 +35,7 @@ def test_supplier_endpoints_and_agent_tools_mask_contacts(monkeypatch):
 
     r_src = client.post("/api/sourcing", json={"material": "甲醇", "top_k": 5})
     assert r_src.status_code == 200
+    assert len(r_src.json()["suppliers"]) > 0
     for s in r_src.json()["suppliers"]:
         assert not raw_phone_re.search(str(s["contact"]))
         if s["contact"]:
@@ -42,16 +43,19 @@ def test_supplier_endpoints_and_agent_tools_mask_contacts(monkeypatch):
 
     r_sup = client.get("/api/suppliers", params={"limit": 10})
     assert r_sup.status_code == 200
+    assert len(r_sup.json()["suppliers"]) > 0
     for s in r_sup.json()["suppliers"]:
         assert not raw_phone_re.search(str(s["contact"]))
         if s["contact"]:
             assert "****" in str(s["contact"])
 
     plain = agent_tools.search_suppliers_filtered("甲醇", top_k=5)
+    assert len(plain["suppliers"]) > 0
     for s in plain["suppliers"]:
         assert not raw_phone_re.search(str(s["contact"]))
 
     filtered = agent_tools.search_suppliers_filtered("甲醇", top_k=5, qualification="危化")
+    assert len(filtered["suppliers"]) > 0
     for s in filtered["suppliers"]:
         assert not raw_phone_re.search(str(s["contact"]))
         if s["contact"]:

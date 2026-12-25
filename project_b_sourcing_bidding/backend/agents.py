@@ -94,12 +94,13 @@ def generate_tender_doc(params):
     market = price_client.market(material, 30)
     budget_line = budget or "详见招标文件"
     if market["available"]:
-        price_unit = market["profile"].get("unit") or ""
-        if not budget and price_unit == f"元/{unit}":
+        price_unit = (market.get("profile") or {}).get("unit") or ""
+        pred_next = (market.get("forecast") or {}).get("predict_next")
+        if not budget and price_unit == f"元/{unit}" and pred_next is not None:
             try:
-                total = float(str(quantity).replace(",", "")) * float(market["forecast"]["predict_next"])
+                total = float(str(quantity).replace(",", "")) * float(pred_next)
                 budget_line = (f"{total:,.2f} 元（参考价：按行情服务下期预测价 "
-                               f"{market['forecast']['predict_next']} {price_unit} × {quantity}{unit} 估算，"
+                               f"{pred_next} {price_unit} × {quantity}{unit} 估算，"
                                f"仅作预算编制参考）")
             except (TypeError, ValueError):
                 budget_line = "详见招标文件"
@@ -146,9 +147,12 @@ def generate_tender_doc(params):
 # ---------------------------------------------------------------
 # 3. 智能评标（综合评分法）
 # ---------------------------------------------------------------
-def evaluate_bids(bids):
+_UNQUALIFIED_MARKERS = {"无", "暂无", "无资质", "没有", "none", "null", "n/a", "-", "--"}
+
+
+def evaluate_bids(bids, require_qual=False):
     """bids: [{"supplier": str, "price": float, "qualification": str, "credit": str}, ...]
-    价格分 60% + 商务/资质分 40%"""
+    价格分 60% + 商务/资质分 40%；对标注“无资质”或危化品缺必备资质的投标人执行资格初审否决。"""
     if not bids:
         return {"ranking": [], "advice": "无投标数据"}
     credit_score = {"AAA": 100, "AA": 85, "A": 70, "BBB": 55}
@@ -156,23 +160,45 @@ def evaluate_bids(bids):
     p_min = min(prices)
     results = []
     for b in bids:
-        # 价格分：最低价 100，其余按比例扣
         price_score = 100 * (p_min / b["price"])
-        # 商务分：资质 + 信用
         credit = credit_score.get(b.get("credit", "A"), 70)
-        raw_qual = str(b.get("qualification") or "").strip().lower()
-        has_qual = bool(raw_qual) and raw_qual not in {"无", "暂无", "无资质", "没有", "none", "null", "n/a", "-", "--"}
+        qual_text = str(b.get("qualification") or "").strip()
+        raw_qual = qual_text.lower()
+        explicitly_unqualified = raw_qual in _UNQUALIFIED_MARKERS
+        has_qual = bool(raw_qual) and not explicitly_unqualified
+        disqualified = explicitly_unqualified or (bool(require_qual) and not has_qual)
         qual = 100 if has_qual else 70
         biz_score = credit * 0.6 + qual * 0.4
         total = price_score * 0.6 + biz_score * 0.4
-        results.append({"supplier": b["supplier"], "price": b["price"],
-                        "price_score": round(price_score, 2),
-                        "biz_score": round(biz_score, 2),
-                        "total": round(total, 2),
-                        "credit": b.get("credit", "A")})
-    results.sort(key=lambda x: -x["total"])
-    winner = results[0]
-    advice = (f"推荐 {winner['supplier']} 为第一中标候选人，综合得分 {winner['total']}，"
-              f"报价 {winner['price']} 元，价格分 {winner['price_score']}。"
-              f"（仅供参考，请由评标委员会结合技术标与资质原件人工复核后定标。）")
+        results.append({
+            "supplier": b["supplier"],
+            "price": b["price"],
+            "price_score": round(price_score, 2),
+            "biz_score": round(biz_score, 2),
+            "total": round(total, 2),
+            "credit": b.get("credit", "A"),
+            "qualification": qual_text,
+            "disqualified": disqualified,
+        })
+    # 资格初审通过者优先排前，被否决投标人不得排在合格投标人之前
+    results.sort(key=lambda x: (1 if x["disqualified"] else 0, -x["total"]))
+    qualified = [r for r in results if not r["disqualified"]]
+    disqualified_list = [r["supplier"] for r in results if r["disqualified"]]
+    if not qualified:
+        advice = (
+            "资格初审未通过：所有投标人均缺失必备资质或标注无资质，禁止直接推荐中标候选人，"
+            "请由评标委员会人工复核资质原件或重新组织招标。"
+        )
+    else:
+        winner = qualified[0]
+        disq_note = (
+            f"（已对无必备资质投标人 {', '.join(disqualified_list)} 执行资格初审否决，不得列为第一中标候选人。）"
+            if disqualified_list
+            else ""
+        )
+        advice = (
+            f"推荐 {winner['supplier']} 为第一中标候选人，综合得分 {winner['total']}，"
+            f"报价 {winner['price']} 元，价格分 {winner['price_score']}。{disq_note}"
+            f"（仅供参考，请由评标委员会结合技术标与资质原件人工复核后定标。）"
+        )
     return {"ranking": results, "advice": advice}

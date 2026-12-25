@@ -68,14 +68,28 @@ FROM unit_tenders
 ORDER BY publish_date DESC
 LIMIT 6;
 
--- [Q4] JOIN 关联分析：按省份关联统计各省供应商数量与历史中标项目数、中标总额
+-- [Q4] CTE 预聚合 + JOIN 关联分析：按省份分别聚合供应商数与历史中标项目数/总额，避免多对多笛卡尔积膨胀
+WITH supp_by_prov AS (
+    SELECT
+        province,
+        COUNT(DISTINCT company_name) AS supplier_cnt
+    FROM suppliers
+    GROUP BY province
+),
+tender_by_prov AS (
+    SELECT
+        province,
+        COUNT(DISTINCT tender_no) AS tender_cnt,
+        ROUND(COALESCE(SUM(win_amount), 0), 2) AS total_win_amount
+    FROM tenders
+    GROUP BY province
+)
 SELECT
     s.province,
-    COUNT(DISTINCT s.company_name) AS supplier_cnt,
-    COUNT(DISTINCT t.tender_no) AS tender_cnt,
-    ROUND(COALESCE(SUM(t.win_amount), 0), 2) AS total_win_amount
-FROM suppliers s
-LEFT JOIN tenders t ON s.province = t.province
-GROUP BY s.province
-ORDER BY supplier_cnt DESC
+    s.supplier_cnt,
+    COALESCE(t.tender_cnt, 0) AS tender_cnt,
+    COALESCE(t.total_win_amount, 0.0) AS total_win_amount
+FROM supp_by_prov s
+LEFT JOIN tender_by_prov t ON s.province = t.province
+ORDER BY s.supplier_cnt DESC
 LIMIT 8;

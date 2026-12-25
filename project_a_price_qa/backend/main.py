@@ -4,6 +4,7 @@
 拆分自原单体项目 main.py：只保留智能问答与价格预测相关端点，
 并新增 GET /api/materials/{material}（原料参数，供项目 B 调用）。
 """
+import contextvars
 import hmac
 import json
 import os
@@ -137,9 +138,9 @@ class _AuthASGI:
         if not expected:
             return await self.inner(scope, receive, send)
         headers = dict(scope.get("headers") or [])
-        auth = headers.get(b"authorization", b"").decode()
-        token = headers.get(b"x-api-token", b"").decode()
-        supplied = (auth[7:] if auth.startswith("Bearer ") else token).strip()
+        auth = headers.get(b"authorization", b"").decode("latin-1", errors="ignore").strip()
+        token = headers.get(b"x-api-token", b"").decode("latin-1", errors="ignore").strip()
+        supplied = (auth[7:] if auth[:7].lower() == "bearer " else token).strip()
         if not hmac.compare_digest(supplied.encode("utf-8"), expected.encode("utf-8")):
             body = json.dumps({"detail": "unauthorized"}).encode()
             await send({"type": "http.response.start", "status": 401,
@@ -349,6 +350,34 @@ def agent_run(req: ChatReq):
     return result
 
 
+def _build_turn_usage(cost_rec):
+    tin = int((cost_rec or {}).get("tokens_in") or 0)
+    tout = int((cost_rec or {}).get("tokens_out") or 0)
+    return {
+        "tokens_in": tin,
+        "tokens_out": tout,
+        "total_tokens": tin + tout,
+        "calls": int((cost_rec or {}).get("calls") or 0),
+        "cost_cny": float((cost_rec or {}).get("cost_cny") or 0.0),
+        "priced": usage_meter.priced(),
+    }
+
+
+def _context_stream(gen_factory):
+    """为同步流式生成器绑定独立 ContextVar 上下文，确保跨 yield 线程池切换不丢不串账。"""
+    ctx = contextvars.copy_context()
+    it = ctx.run(gen_factory)
+    try:
+        while True:
+            try:
+                chunk = ctx.run(next, it)
+            except StopIteration:
+                break
+            yield chunk
+    finally:
+        ctx.run(it.close)
+
+
 @app.post("/api/agent/stream")
 def agent_stream(req: ChatReq):
     """Agent 运行时流式端点（NDJSON）：实时输出 thought / tool_call / tool_result / answer。"""
@@ -356,15 +385,21 @@ def agent_stream(req: ChatReq):
 
     def gen():
         final_event = None
+        usage_ended = False
         usage_meter.begin("POST /api/agent/stream")
         observability.start_trace("POST /api/agent/stream", input_data={"question": req.question}, session_id=req.session_id)
         try:
             for event in agent_runtime.orchestrator.stream_run(req.question, history=history_turns):
                 if event.get("type") == "answer":
+                    cost_rec = usage_meter.end(tier="agent")
+                    usage_ended = True
+                    event = dict(event)
+                    event["turn_usage"] = _build_turn_usage(cost_rec)
                     final_event = event
                 yield json.dumps(event, ensure_ascii=False) + "\n"
         finally:
-            usage_meter.end(tier="agent")
+            if not usage_ended:
+                usage_meter.end(tier="agent")
             observability.end_trace(
                 output_data={"answer": (final_event or {}).get("answer"),
                              "mode": (final_event or {}).get("mode"),
@@ -375,7 +410,7 @@ def agent_stream(req: ChatReq):
             session_store.append(req.session_id, "user", req.question)
             session_store.append(req.session_id, "bot", (final_event or {}).get("answer") or "")
 
-    return StreamingResponse(gen(), media_type="application/x-ndjson")
+    return StreamingResponse(_context_stream(gen), media_type="application/x-ndjson")
 
 
 @app.post("/api/agent/sse")
@@ -385,16 +420,22 @@ def agent_sse(req: ChatReq):
 
     def event_gen():
         final_event = None
+        usage_ended = False
         usage_meter.begin("POST /api/agent/sse")
         observability.start_trace("POST /api/agent/sse", input_data={"question": req.question}, session_id=req.session_id)
         try:
             for event in agent_runtime.orchestrator.stream_run(req.question, history=history_turns):
                 evt_type = event.get("type") or "message"
                 if evt_type == "answer":
+                    cost_rec = usage_meter.end(tier="agent")
+                    usage_ended = True
+                    event = dict(event)
+                    event["turn_usage"] = _build_turn_usage(cost_rec)
                     final_event = event
                 yield f"event: {evt_type}\ndata: {json.dumps(event, ensure_ascii=False)}\n\n"
         finally:
-            usage_meter.end(tier="agent")
+            if not usage_ended:
+                usage_meter.end(tier="agent")
             observability.end_trace(
                 output_data={"answer": (final_event or {}).get("answer"),
                              "mode": (final_event or {}).get("mode"),
@@ -406,7 +447,7 @@ def agent_sse(req: ChatReq):
             session_store.append(req.session_id, "bot", (final_event or {}).get("answer") or "")
 
     return StreamingResponse(
-        event_gen(),
+        _context_stream(event_gen),
         media_type="text/event-stream; charset=utf-8",
         headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
     )
@@ -414,24 +455,32 @@ def agent_sse(req: ChatReq):
 
 @app.post("/api/chat/stream")
 def chat_stream(req: ChatReq):
-    """流式问答（NDJSON）：token 事件 + 最终 answer 事件。"""
+    """流式问答（NDJSON）：token 事件 + 最终 answer 事件（附带当次 turn_usage）。"""
     history = _resolve_history(req)
 
     def gen():
         final_answer = None
+        usage_ended = False
+        usage_meter.begin("POST /api/chat/stream")
         observability.start_trace("POST /api/chat/stream", input_data={"question": req.question}, session_id=req.session_id)
         try:
             for event in agents.stream_answer(req.question, history=history):
                 if event.get("type") == "answer":
+                    cost_rec = usage_meter.end(tier="chat_stream")
+                    usage_ended = True
+                    event = dict(event)
+                    event["turn_usage"] = _build_turn_usage(cost_rec)
                     final_answer = event.get("answer") or ""
                 yield json.dumps(event, ensure_ascii=False) + "\n"
         finally:
+            if not usage_ended:
+                usage_meter.end(tier="chat_stream")
             observability.end_trace(output_data={"answer": final_answer})
         if req.session_id:
             session_store.append(req.session_id, "user", req.question)
             session_store.append(req.session_id, "bot", final_answer or "")
 
-    return StreamingResponse(gen(), media_type="application/x-ndjson")
+    return StreamingResponse(_context_stream(gen), media_type="application/x-ndjson")
 
 
 app.mount("/app", StaticFiles(directory=FRONTEND_DIR, html=True), name="frontend")

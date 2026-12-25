@@ -17,9 +17,9 @@ project_a_price_qa/
 │   └── requirements.txt
 ├── data/cleaned/       prices.csv、qa.csv、policies.csv
 ├── data/golden.json    18 条接口评测用例
-├── frontend/           单页前端（智能问答、价格预测两页）
-├── scripts/            smoke_test / run_all / eval / check_contract / cost_report
-├── tests/              test_rag_guard.py
+├── frontend/           React + Vite 三栏工作台（浅色/暗黑双主题、行情趋势图、RAG 引用、成本追踪）
+├── scripts/            smoke_test / run_all / eval / check_contract / cost_report / update_prices
+├── tests/              49 项自动化单测（conftest 自动隔离离线模式与临时目录）
 ├── .env.example        环境变量模板（复制为 .env）
 ├── start.py / start.bat 一键启动
 └── requirements-dev.txt
@@ -58,11 +58,14 @@ cd backend
 | GET | `/api/materials/{material}` | 原料参数：规格 / 单位 / 市场 / 最新价（供项目 B 调用） |
 | POST | `/api/chat` | 智能问答 |
 | POST | `/api/chat/stream` | 流式问答（NDJSON） |
-| POST | `/api/agent/run` | Agent 编排问答 |
-| POST | `/api/price/predict` | 价格预测 |
+| POST | `/api/agent/run` | Agent 编排问答（ReAct + Tool Calling + 数值自检） |
+| POST | `/api/agent/stream` | 流式 Agent 编排（NDJSON，含单次 `turn_usage`） |
+| POST | `/api/agent/sse` | 标准 SSE 流式 Agent 编排 |
+| POST | `/api/price/predict` | 价格预测（支持可选 `spec` 规格过滤） |
+| POST | `/api/admin/prices/reload` | 零停机热刷新行情缓存（受 `ADMIN_API_TOKEN` 保护） |
 | POST | `/api/tools/predict_price` | 价格预测（工具网关，返回结构固定，供项目 B 调用） |
 | GET / POST | `/api/tools`、`/api/tools/{name}` | 工具契约清单与统一调用 |
-| GET / POST | `/api/cost`、`/api/cost/reset` | 成本归因 |
+| GET / POST | `/api/cost`、`/api/cost/reset` | 成本归因（reset 受 `ADMIN_API_TOKEN` 保护） |
 | GET | `/api/trace/stats` | 留痕统计 |
 
 字段说明见 [docs/接口契约.md](docs/接口契约.md) 与 [docs/工具契约.md](docs/工具契约.md)（历史过程评测稿已归档至 `docs/eval_history/`；`docs/screenshots/07-components.png` 等早期截图需人工确认是否替换为新版 React 界面截图）。
@@ -89,7 +92,9 @@ curl -X POST http://127.0.0.1:8010/api/tools/predict_price -H "Content-Type: app
 | 变量 | 默认 | 说明 |
 |---|---|---|
 | `PORT` | 8010 | 服务端口 |
-| `API_TOKEN` | 空 | 设置后 `/api/*` 需带 `X-API-Token` |
+| `API_TOKEN` | 空 | 设置后 `/api/*` 需带 `X-API-Token` 或 `Bearer` |
+| `ADMIN_API_TOKEN` | 空 | 保护 `/api/admin/*`、`/api/cost/reset`、`/api/observability/traces` |
+| `CORS_ORIGINS` | 本机白名单 | 逗号分隔的允许跨域前端域名白名单（不再使用 `*`） |
 | `LLM_MODE` | rule | rule = 检索兜底；api = 调用模型 |
 | `LLM_PROVIDER` | deepseek | deepseek / openai / 其他 OpenAI 兼容服务 |
 | `LLM_BASE_URL` `LLM_API_KEY` `LLM_MODEL` | 空 | 模型服务配置 |

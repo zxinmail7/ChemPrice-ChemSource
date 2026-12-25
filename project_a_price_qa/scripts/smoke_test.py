@@ -39,9 +39,30 @@ def check_data():
     policies = read_rows("data/cleaned/policies.csv")
     qa = read_rows("data/cleaned/qa.csv")
     counts = {"prices": len(prices), "policies": len(policies), "qa": len(qa)}
-    expected = {"prices": 3240, "policies": 30, "qa": 101}
-    if counts != expected:
-        fails.append(f"cleaned 数据量不符：{counts}")
+    if counts["prices"] < 3240:
+        fails.append(f"prices.csv 数据量不足（需 >= 3240）：实际 {counts['prices']}")
+    if counts["policies"] < 30:
+        fails.append(f"policies.csv 数据量不足（需 >= 30）：实际 {counts['policies']}")
+    if counts["qa"] < 101:
+        fails.append(f"qa.csv 数据量不足（需 >= 101）：实际 {counts['qa']}")
+
+    bad_rows = 0
+    for idx, row in enumerate(prices, start=2):
+        date_val = (row.get("date") or "").strip()
+        mat_val = (row.get("material") or "").strip()
+        raw_price = (row.get("price") or "").strip()
+        try:
+            p_val = float(raw_price)
+        except ValueError:
+            p_val = -1.0
+        if not date_val or not mat_val or p_val <= 0:
+            bad_rows += 1
+            if bad_rows <= 3:
+                fails.append(
+                    f"prices.csv 第 {idx} 行存在空值或非正价格：date={date_val!r}, material={mat_val!r}, price={raw_price!r}"
+                )
+    if bad_rows > 3:
+        fails.append(f"prices.csv 共有 {bad_rows} 行存在空值或非正价格")
     return fails
 
 

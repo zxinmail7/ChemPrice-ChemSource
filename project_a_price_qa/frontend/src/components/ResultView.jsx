@@ -1,379 +1,493 @@
 import React, { useState } from 'react'
+import PriceChart from './PriceChart.jsx'
 
-function renderInline(text) {
-  const parts = String(text || '').split(/(\*\*[^*]+\*\*|`[^`]+`)/g)
-  return parts.map((part, i) => {
-    if (part.startsWith('**') && part.endsWith('**')) {
-      return <strong key={i}>{part.slice(2, -2)}</strong>
-    }
-    if (part.startsWith('`') && part.endsWith('`')) {
-      return <code key={i}>{part.slice(1, -1)}</code>
-    }
-    return <React.Fragment key={i}>{part}</React.Fragment>
-  })
+function fmtNum(v, digits = 2) {
+  if (v === null || v === undefined || Number.isNaN(Number(v))) return '-'
+  return Number(v).toLocaleString('zh-CN', { maximumFractionDigits: digits })
 }
 
-function RichMarkdown({ text }) {
-  if (!text) return null
-  const lines = String(text).replace(/\r\n/g, '\n').split('\n')
-  const blocks = []
-  let i = 0
-
-  while (i < lines.length) {
-    const line = lines[i]
-    if (!line.trim()) {
-      i += 1
-      continue
-    }
-
-    // Markdown table
-    if (line.trim().startsWith('|') && i + 1 < lines.length && /^\s*\|?[\s:-]+\|/.test(lines[i + 1])) {
-      const parseRow = (row) =>
-        row.trim().replace(/^\|/, '').replace(/\|$/, '').split('|').map((c) => c.trim())
-      const headers = parseRow(line)
-      i += 2
-      const rows = []
-      while (i < lines.length && lines[i].trim().startsWith('|')) {
-        rows.push(parseRow(lines[i]))
-        i += 1
-      }
-      blocks.push(
-        <div className="table-wrap" key={`tbl-${i}`}>
-          <table className="data-table">
-            <thead>
-              <tr>{headers.map((h, idx) => <th key={idx}>{renderInline(h)}</th>)}</tr>
-            </thead>
-            <tbody>
-              {rows.map((r, rIdx) => (
-                <tr key={rIdx}>
-                  {headers.map((_, cIdx) => <td key={cIdx}>{renderInline(r[cIdx] || '')}</td>)}
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )
-      continue
-    }
-
-    // Headings
-    const headingMatch = line.match(/^(#{1,3})\s+(.+)/)
-    if (headingMatch) {
-      const level = headingMatch[1].length
-      const Tag = level === 1 ? 'h2' : level === 2 ? 'h3' : 'h4'
-      blocks.push(<Tag key={`h-${i}`} className="md-heading">{renderInline(headingMatch[2])}</Tag>)
-      i += 1
-      continue
-    }
-
-    // Blockquote
-    if (line.trim().startsWith('>')) {
-      const quoteLines = []
-      while (i < lines.length && lines[i].trim().startsWith('>')) {
-        quoteLines.push(lines[i].trim().replace(/^>\s?/, ''))
-        i += 1
-      }
-      blocks.push(
-        <blockquote key={`q-${i}`} className="md-quote">
-          {quoteLines.map((ql, idx) => <p key={idx}>{renderInline(ql)}</p>)}
-        </blockquote>
-      )
-      continue
-    }
-
-    // Bullet / numbered list
-    if (/^\s*([-*]|\d+\.)\s+/.test(line)) {
-      const items = []
-      while (i < lines.length && /^\s*([-*]|\d+\.)\s+/.test(lines[i])) {
-        items.push(lines[i].replace(/^\s*([-*]|\d+\.)\s+/, ''))
-        i += 1
-      }
-      blocks.push(
-        <ul key={`ul-${i}`} className="md-list">
-          {items.map((it, idx) => <li key={idx}>{renderInline(it)}</li>)}
-        </ul>
-      )
-      continue
-    }
-
-    // Paragraph (preserve long-text readability)
-    const paraLines = []
-    while (
-      i < lines.length &&
-      lines[i].trim() &&
-      !lines[i].trim().startsWith('|') &&
-      !lines[i].trim().startsWith('>') &&
-      !/^(#{1,3})\s+/.test(lines[i]) &&
-      !/^\s*([-*]|\d+\.)\s+/.test(lines[i])
-    ) {
-      paraLines.push(lines[i])
-      i += 1
-    }
-    blocks.push(
-      <p key={`p-${i}`} className="md-para">
-        {paraLines.map((pl, idx) => (
-          <React.Fragment key={idx}>
-            {idx > 0 && <br />}
-            {renderInline(pl)}
-          </React.Fragment>
-        ))}
-      </p>
-    )
+function formatScorePill(score) {
+  if (typeof score !== 'number' || Number.isNaN(score)) return null
+  if (score > 0 && score <= 1) {
+    return `相关度 ${Math.round(score * 100)}%`
   }
-
-  return <div className="rich-text">{blocks}</div>
+  return `相关度 ${score.toFixed(2)}`
 }
 
-function TrendSparkline({ history }) {
-  if (!history?.length) return null
-  const prices = history.map((h) => Number(h.price))
-  const min = Math.min(...prices)
-  const max = Math.max(...prices)
-  const span = max - min || 1
-  const width = 460
-  const height = 110
-  const pad = 12
+function formatUptime(sec) {
+  const s = Math.max(0, Math.round(Number(sec || 0)))
+  if (s < 60) return `${s} 秒`
+  if (s < 3600) return `${Math.floor(s / 60)} 分 ${s % 60} 秒`
+  return `${Math.floor(s / 3600)} 小时 ${Math.floor((s % 3600) / 60)} 分`
+}
 
-  const points = prices.map((p, idx) => {
-    const x = pad + (idx / Math.max(prices.length - 1, 1)) * (width - pad * 2)
-    const y = height - pad - ((p - min) / span) * (height - pad * 2)
-    return `${x.toFixed(1)},${y.toFixed(1)}`
-  }).join(' ')
+export default function ResultView({
+  result,
+  linkedForecast,
+  linkedProfile,
+  loading,
+  error,
+  activeTab,
+  onTabChange,
+  costData,
+  onRefreshCost,
+  materialCount,
+}) {
+  const [showHistoryTable, setShowHistoryTable] = useState(false)
+
+  const sources = Array.isArray(result?.sources) ? result.sources : []
+  const structured = result?.structured || null
+  const forecast = structured?.forecast || linkedForecast || null
+  const price = structured?.price || null
+  const profile = structured?.profile || linkedProfile || null
+  const review = result?.review || null
+
+  const hasMarketData = Boolean(price || forecast || profile)
+
+  const priceSources = profile?.sources || linkedProfile?.sources || []
+  const liveSource = priceSources.find((s) => String(s).includes('实时') || String(s).includes('期货'))
+  const displaySource = liveSource || priceSources[0] || ''
+  const isLiveFeed = Boolean(liveSource)
+
+  // Derive 3 real KPI cards strictly from actual backend fields
+  const kpiCurrentPrice =
+    price?.price ?? forecast?.latest ?? profile?.latest_price ?? null
+  const kpiUnit = price?.unit || profile?.unit || '元/吨'
+  const kpiDate = price?.date || profile?.latest_date || (forecast?.history?.slice(-1)?.[0]?.date ?? '')
+  const kpiRegion = price?.region || (profile?.regions || []).join(' / ') || ''
+
+  // 统一涨跌幅口径与天数标签：有 forecast 曲线时统一取 forecast 的同窗口口径，避免数字与天数错配
+  const historyDays = Array.isArray(forecast?.history) ? forecast.history.length : 0
+  const useForecastWindow = Boolean(forecast && historyDays > 0 && forecast.change_pct !== undefined && forecast.change_pct !== null)
+  const kpiChangePct = useForecastWindow
+    ? Number(forecast.change_pct)
+    : price?.change_pct !== undefined && price?.change_pct !== null
+      ? Number(price.change_pct)
+      : null
+  const kpiTrend = useForecastWindow ? (forecast?.trend || '') : (price?.trend || forecast?.trend || '')
+  const kpiChangeLabel = useForecastWindow ? `近${historyDays}日涨跌` : '区间涨跌'
+
+  const kpiPredict = forecast?.predict_next ?? null
+  const kpiAvg = forecast?.avg ?? null
 
   return (
-    <div className="spark-box">
-      <div className="spark-meta">
-        <span>区间走势（{history[0].date} ~ {history[history.length - 1].date}）</span>
-        <span>最低 {min} / 最高 {max}</span>
+    <aside className="right-panel">
+      <div className="right-tabs" role="tablist">
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeTab === 'trend'}
+          className={`tab-btn ${activeTab === 'trend' ? 'active' : ''}`}
+          onClick={() => onTabChange('trend')}
+        >
+          行情趋势
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeTab === 'sources'}
+          className={`tab-btn ${activeTab === 'sources' ? 'active' : ''}`}
+          onClick={() => onTabChange('sources')}
+        >
+          知识引用
+          {sources.length > 0 && <span className="tab-count">{sources.length}</span>}
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeTab === 'cost'}
+          className={`tab-btn ${activeTab === 'cost' ? 'active' : ''}`}
+          onClick={() => onTabChange('cost')}
+        >
+          成本追踪
+        </button>
       </div>
-      <svg viewBox={`0 0 ${width} ${height}`} className="spark-svg" preserveAspectRatio="none">
-        <polyline fill="none" stroke="#2563eb" strokeWidth="2.5" points={points} />
-      </svg>
-    </div>
-  )
-}
 
-function StructuredCard({ structured }) {
-  const [showHistory, setShowHistory] = useState(false)
-  if (!structured) return null
+      <div className="right-panel-body">
+        {error && (
+          <div className="panel-alert err">
+            <strong>连接或请求异常</strong>
+            <p>{error}</p>
+          </div>
+        )}
 
-  const { kind, profile, price, forecast } = structured
+        {/* TAB 1: 行情趋势 */}
+        {activeTab === 'trend' && (
+          <div className="tab-content">
+            {loading && !result ? (
+              <div className="right-empty-state">
+                <div className="spinner-ring" />
+                <p className="empty-title">正在查询最新行情与预测模型…</p>
+                <p className="empty-desc">后端正在执行价格库检索与线性回归预测，请稍候。</p>
+              </div>
+            ) : !result ? (
+              <div className="right-empty-state">
+                <div className="empty-icon-box" aria-hidden="true">
+                  <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                    <polyline points="22 12 18 12 15 21 9 3 6 12 2 12" />
+                  </svg>
+                </div>
+                <p className="empty-title">交互成果面板已就绪</p>
+                <p className="empty-desc">
+                  在左侧发起问价或趋势预测后，这里将实时呈现真实 KPI 指标卡片、历史与预测走势图及 RAG 合规引用。
+                  {materialCount > 0 ? ` 当前价格库已加载 ${materialCount} 种化工原料。` : ''}
+                </p>
+              </div>
+            ) : (
+              <>
+                {hasMarketData ? (
+                  <>
+                    {(displaySource || kpiDate) && (
+                      <div className="data-source-bar">
+                        <span className={`source-tag ${isLiveFeed ? 'live' : 'hist'}`}>
+                          {isLiveFeed ? '实时期货行情' : '历史行情库'}
+                        </span>
+                        <span className="source-meta-text">
+                          {displaySource ? `来源：${displaySource}` : '本地行情库'}
+                          {kpiDate ? ` · 最新日期 ${kpiDate}` : ''}
+                        </span>
+                      </div>
+                    )}
 
-  if (kind === 'price' && price) {
-    return (
-      <div className="struct-card">
-        <div className="struct-grid">
-          <div className="metric">
-            <span className="metric-label">原料 / 规格</span>
-            <span className="metric-val">{price.material} · {price.spec}</span>
-          </div>
-          <div className="metric">
-            <span className="metric-label">最新报价（{price.date}）</span>
-            <span className="metric-val metric-accent">{price.price} {price.unit}</span>
-          </div>
-          <div className="metric">
-            <span className="metric-label">市场</span>
-            <span className="metric-val">{price.region}</span>
-          </div>
-          <div className="metric">
-            <span className="metric-label">区间趋势 / 涨跌</span>
-            <span className={`metric-val ${price.change_pct >= 0 ? 'up' : 'down'}`}>
-              {price.trend}（{price.change_pct > 0 ? '+' : ''}{price.change_pct}%）
-            </span>
-          </div>
-        </div>
-      </div>
-    )
-  }
+                    <div className="kpi-grid">
+                      <div className="kpi-card">
+                        <div className="kpi-label">
+                          {price ? '最新报价' : '当前参考价'}
+                        </div>
+                        <div className="kpi-value-row">
+                          <span className="kpi-value">
+                            {kpiCurrentPrice !== null ? `¥${fmtNum(kpiCurrentPrice)}` : '—'}
+                          </span>
+                          {kpiCurrentPrice !== null && (
+                            <span className="kpi-unit">/{kpiUnit.replace(/^元\//, '')}</span>
+                          )}
+                        </div>
+                        <div className="kpi-sub">
+                          {[kpiRegion, kpiDate].filter(Boolean).join(' · ') || (profile?.material || forecast?.material || '实时数据')}
+                        </div>
+                      </div>
 
-  if (kind === 'forecast' && forecast) {
-    const history = forecast.history || []
-    return (
-      <div className="struct-card">
-        <div className="struct-grid">
-          <div className="metric">
-            <span className="metric-label">原料 / 规格</span>
-            <span className="metric-val">
-              {forecast.material} · {(profile?.specs || []).join(' / ') || '标准'}
-            </span>
-          </div>
-          <div className="metric">
-            <span className="metric-label">最新价 / 区间均价</span>
-            <span className="metric-val">{forecast.latest} / {forecast.avg} 元/吨</span>
-          </div>
-          <div className="metric">
-            <span className="metric-label">下期预测价</span>
-            <span className="metric-val metric-accent">{forecast.predict_next} 元/吨</span>
-          </div>
-          <div className="metric">
-            <span className="metric-label">趋势 / 涨跌幅</span>
-            <span className={`metric-val ${forecast.change_pct >= 0 ? 'up' : 'down'}`}>
-              {forecast.trend}（{forecast.change_pct > 0 ? '+' : ''}{forecast.change_pct}%）
-            </span>
-          </div>
-        </div>
+                      <div className="kpi-card">
+                        <div className="kpi-label">{kpiChangeLabel}</div>
+                        <div className="kpi-value-row">
+                          <span
+                            className={`kpi-value ${
+                              kpiChangePct !== null
+                                ? kpiChangePct > 0
+                                  ? 'is-up'
+                                  : kpiChangePct < 0
+                                    ? 'is-down'
+                                    : ''
+                                : ''
+                            }`}
+                          >
+                            {kpiChangePct !== null
+                              ? `${kpiChangePct > 0 ? '+' : ''}${kpiChangePct.toFixed(2)}%`
+                              : '—'}
+                          </span>
+                        </div>
+                        <div className="kpi-sub">
+                          {kpiTrend ? `走势：${kpiTrend}` : '暂无区间波动数据'}
+                        </div>
+                      </div>
 
-        <TrendSparkline history={history} />
+                      <div className="kpi-card">
+                        <div className="kpi-label">
+                          {kpiPredict !== null ? '下期预测价' : '库内规格'}
+                        </div>
+                        <div className="kpi-value-row">
+                          {kpiPredict !== null ? (
+                            <>
+                              <span className="kpi-value is-accent">¥{fmtNum(kpiPredict)}</span>
+                              <span className="kpi-unit">/吨</span>
+                            </>
+                          ) : (
+                            <span className="kpi-value">
+                              {profile?.specs?.length ? `${profile.specs.length} 种` : '—'}
+                            </span>
+                          )}
+                        </div>
+                        <div className="kpi-sub">
+                          {kpiAvg !== null
+                            ? `区间均价 ¥${fmtNum(kpiAvg)}`
+                            : profile?.specs?.length
+                              ? profile.specs.slice(0, 2).join(' / ')
+                              : '数据源自价格库'}
+                        </div>
+                      </div>
+                    </div>
 
-        {history.length > 0 && (
-          <div className="history-section">
-            <button
-              type="button"
-              className="btn-link"
-              onClick={() => setShowHistory((v) => !v)}
-            >
-              {showHistory ? '收起历史价格明细表' : `展开近 ${history.length} 日价格明细表`}
-            </button>
-            {showHistory && (
-              <div className="table-wrap">
-                <table className="data-table">
-                  <thead>
-                    <tr>
-                      <th>日期</th>
-                      <th>价格（元/吨）</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {history.slice().reverse().map((row) => (
-                      <tr key={row.date}>
-                        <td>{row.date}</td>
-                        <td>{row.price}</td>
-                      </tr>
+                    {forecast && Array.isArray(forecast.history) && forecast.history.length >= 2 && (
+                      <div className="section-card">
+                        <div className="section-card-hd">
+                          <div>
+                            <h4 className="section-card-title">
+                              {forecast.material || price?.material || ''} 价格走势与预测（元/吨）
+                            </h4>
+                            <span className="section-card-meta">
+                              {forecast.history[0].date} ~ {forecast.history[forecast.history.length - 1].date}（共 {forecast.history.length} 条真实样本）
+                            </span>
+                          </div>
+                          <button
+                            type="button"
+                            className="btn-subtle-sm"
+                            onClick={() => setShowHistoryTable((v) => !v)}
+                          >
+                            {showHistoryTable ? '收起明细' : '价格明细'}
+                          </button>
+                        </div>
+
+                        <PriceChart forecast={forecast} />
+
+                        {showHistoryTable && (
+                          <div className="history-table-wrap">
+                            <table className="data-table compact">
+                              <thead>
+                                <tr>
+                                  <th>报价日期</th>
+                                  <th>参考价（元/吨）</th>
+                                </tr>
+                              </thead>
+                              <tbody>
+                                {forecast.history.slice().reverse().map((row) => (
+                                  <tr key={row.date}>
+                                    <td>{row.date}</td>
+                                    <td>¥{fmtNum(row.price)}</td>
+                                  </tr>
+                                ))}
+                              </tbody>
+                            </table>
+                          </div>
+                        )}
+                      </div>
+                    )}
+                  </>
+                ) : (
+                  <div className="info-banner">
+                    当前回答属于知识问答或澄清引导，未关联特定原料价格曲线。可在右侧查看 RAG 引用依据。
+                  </div>
+                )}
+
+                {/* RAG 引用卡片区块（与设计稿一致放在行情图下方） */}
+                <div className="rag-section">
+                  <div className="rag-section-hd">
+                    <h4 className="section-card-title">知识库引用与合规依据（RAG）</h4>
+                    {sources.length > 0 && (
+                      <button
+                        type="button"
+                        className="btn-inline-link"
+                        onClick={() => onTabChange('sources')}
+                      >
+                        查看全部 ({sources.length}) →
+                      </button>
+                    )}
+                  </div>
+
+                  {sources.length === 0 ? (
+                    <div className="rag-empty-note">
+                      本次回复未召回额外知识库片段（如纯价格库直查或追问澄清场景）。
+                    </div>
+                  ) : (
+                    <div className="rag-card-list">
+                      {sources.slice(0, 3).map((s, idx) => {
+                        const scoreLabel = formatScorePill(s.score)
+                        return (
+                          <div key={idx} className="rag-card">
+                            <div className="rag-card-top">
+                              <span className="rag-doc-title">
+                                <span className="rag-doc-icon" aria-hidden="true">📄</span>
+                                [{idx + 1}] {s.title || s.type || '采购知识条目'}
+                              </span>
+                              {scoreLabel && <span className="rag-score-pill">{scoreLabel}</span>}
+                            </div>
+                            <p className="rag-doc-snippet">{s.text}</p>
+                          </div>
+                        )
+                      })}
+                    </div>
+                  )}
+                </div>
+              </>
+            )}
+          </div>
+        )}
+
+        {/* TAB 2: 知识引用 */}
+        {activeTab === 'sources' && (
+          <div className="tab-content">
+            {review && (
+              <div className="section-card review-card">
+                <div className="section-card-hd">
+                  <h4 className="section-card-title">内容核验摘要</h4>
+                  <span
+                    className={`status-pill-sm ${
+                      review.grounded !== false && review.numeric_ok !== false ? 'ok' : 'warn'
+                    }`}
+                  >
+                    {review.grounded !== false && review.numeric_ok !== false ? '✓ 校验通过' : '需复核'}
+                  </span>
+                </div>
+                <div className="review-badges">
+                  <span className={`mini-chip ${review.grounded !== false ? 'ok' : 'warn'}`}>
+                    有据可依：{review.grounded !== false ? '是' : '存疑'}
+                  </span>
+                  <span className={`mini-chip ${review.complete !== false ? 'ok' : 'warn'}`}>
+                    要素完整：{review.complete !== false ? '是' : '待补全'}
+                  </span>
+                  <span className={`mini-chip ${review.numeric_ok !== false ? 'ok' : 'warn'}`}>
+                    数值一致：{review.numeric_ok !== false ? '是' : '待核对'}
+                  </span>
+                </div>
+                {Array.isArray(review.notes) && review.notes.length > 0 && (
+                  <ul className="review-notes">
+                    {review.notes.map((n, i) => (
+                      <li key={i}>{n}</li>
                     ))}
-                  </tbody>
-                </table>
+                  </ul>
+                )}
+              </div>
+            )}
+
+            {sources.length === 0 ? (
+              <div className="right-empty-state">
+                <p className="empty-title">暂无知识库引用</p>
+                <p className="empty-desc">
+                  当您提问危化品合规、采购审批制度或招采问答时，检索到的法规与文档依据会完整展示在这里。
+                </p>
+              </div>
+            ) : (
+              <div className="rag-card-list">
+                {sources.map((s, idx) => {
+                  const scoreLabel = formatScorePill(s.score)
+                  return (
+                    <div key={idx} className="rag-card full">
+                      <div className="rag-card-top">
+                        <span className="rag-doc-title">
+                          <span className="cite-tag">[{idx + 1}]</span>
+                          <span>{s.title || '知识库文档'}</span>
+                        </span>
+                        <div className="rag-top-pills">
+                          {s.type && <span className="type-pill">{s.type}</span>}
+                          {scoreLabel && <span className="rag-score-pill">{scoreLabel}</span>}
+                        </div>
+                      </div>
+                      <p className="rag-doc-full">{s.text}</p>
+                    </div>
+                  )
+                })}
               </div>
             )}
           </div>
         )}
-      </div>
-    )
-  }
 
-  if (kind === 'profile' && profile) {
-    return (
-      <div className="struct-card">
-        <div className="struct-grid">
-          <div className="metric">
-            <span className="metric-label">原料</span>
-            <span className="metric-val">{profile.material}</span>
+        {/* TAB 3: 成本追踪 */}
+        {activeTab === 'cost' && (
+          <div className="tab-content">
+            <div className="section-card">
+              <div className="section-card-hd">
+                <div>
+                  <h4 className="section-card-title">实时成本与 Token 归因</h4>
+                  <span className="section-card-meta">
+                    实时统计自当前服务运行记录
+                  </span>
+                </div>
+                <button type="button" className="btn-subtle-sm" onClick={onRefreshCost}>
+                  刷新
+                </button>
+              </div>
+
+              {!costData ? (
+                <p className="rag-empty-note">暂未获取到成本统计数据，请确认后端已连接。</p>
+              ) : (
+                <>
+                  <div className="kpi-grid">
+                    <div className="kpi-card">
+                      <div className="kpi-label">累计请求</div>
+                      <div className="kpi-value-row">
+                        <span className="kpi-value">{costData.total?.requests ?? 0}</span>
+                        <span className="kpi-unit">次</span>
+                      </div>
+                      <div className="kpi-sub">
+                        触发模型 {costData.total?.requests_with_model ?? 0} 次
+                      </div>
+                    </div>
+
+                    <div className="kpi-card">
+                      <div className="kpi-label">Token 消耗</div>
+                      <div className="kpi-value-row">
+                        <span className="kpi-value">
+                          {fmtNum((costData.total?.tokens_in ?? 0) + (costData.total?.tokens_out ?? 0), 0)}
+                        </span>
+                      </div>
+                      <div className="kpi-sub">
+                        入 {costData.total?.tokens_in ?? 0} / 出 {costData.total?.tokens_out ?? 0}
+                      </div>
+                    </div>
+
+                    <div className="kpi-card">
+                      <div className="kpi-label">折算费用</div>
+                      <div className="kpi-value-row">
+                        <span className="kpi-value is-accent">
+                          ¥{Number(costData.total?.cost_cny ?? 0).toFixed(4)}
+                        </span>
+                      </div>
+                      <div className="kpi-sub">
+                        {costData.priced ? `按 ${costData.basis} 计费` : '未配置单价 / 离线'}
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="cost-meta-list">
+                    <div className="cost-meta-row">
+                      <span>计费基准</span>
+                      <strong>{costData.basis === 'gpu' ? '自托管 GPU 卡时' : '云端 Token 按量'}</strong>
+                    </div>
+                    <div className="cost-meta-row">
+                      <span>服务运行时长</span>
+                      <strong>{formatUptime(costData.uptime_s)}</strong>
+                    </div>
+                    <div className="cost-meta-row">
+                      <span>模型成功 / 失败</span>
+                      <strong>
+                        {costData.total?.ok ?? 0} 成功 / {costData.total?.failed ?? 0} 失败
+                      </strong>
+                    </div>
+                    <div className="cost-meta-row">
+                      <span>口径说明</span>
+                      <span className="muted-val">{costData.note}</span>
+                    </div>
+                  </div>
+
+                  {costData.by_endpoint && Object.keys(costData.by_endpoint).length > 0 && (
+                    <div className="history-table-wrap">
+                      <table className="data-table compact">
+                        <thead>
+                          <tr>
+                            <th>接口端点</th>
+                            <th>请求数</th>
+                            <th>Token</th>
+                            <th>费用(¥)</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {Object.entries(costData.by_endpoint).map(([ep, stat]) => (
+                            <tr key={ep}>
+                              <td><code>{ep}</code></td>
+                              <td>{stat.requests}</td>
+                              <td>{(stat.tokens_in || 0) + (stat.tokens_out || 0)}</td>
+                              <td>{Number(stat.cost_cny || 0).toFixed(4)}</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+                </>
+              )}
+            </div>
           </div>
-          <div className="metric">
-            <span className="metric-label">库内可选规格</span>
-            <span className="metric-val">{(profile.specs || []).join('、') || '暂无'}</span>
-          </div>
-          <div className="metric">
-            <span className="metric-label">最新参考价</span>
-            <span className="metric-val metric-accent">{profile.latest_price} {profile.unit}</span>
-          </div>
-          <div className="metric">
-            <span className="metric-label">市场 / 日期</span>
-            <span className="metric-val">{(profile.regions || []).join('、')} · {profile.latest_date}</span>
-          </div>
-        </div>
+        )}
       </div>
-    )
-  }
-
-  return null
-}
-
-export default function ResultView({ result, loading, error, debugMode = false, onPickOption }) {
-  if (error) {
-    return (
-      <div className="panel result-panel">
-        <div className="panel-hd">
-          <h3>查询结果</h3>
-          <span className="badge badge-err">连接异常</span>
-        </div>
-        <div className="error-banner">{error}</div>
-      </div>
-    )
-  }
-
-  if (loading && !result) {
-    return (
-      <div className="panel result-panel">
-        <div className="panel-hd">
-          <h3>查询结果</h3>
-          <span className="badge badge-live">查询中…</span>
-        </div>
-        <p className="loading-hint">正在为您查询最新行情与采购资料，请稍候…</p>
-      </div>
-    )
-  }
-
-  if (!result) {
-    return (
-      <div className="panel result-panel">
-        <div className="panel-hd">
-          <h3>查询结果</h3>
-          <span className="badge">等待提问</span>
-        </div>
-        <p className="empty-hint">
-          输入问题后，这里将为您展示报价卡片、趋势图、对比表格或采购合规说明。
-        </p>
-      </div>
-    )
-  }
-
-  const sources = result.sources || []
-  const options = result.options || []
-  const missing = result.missing || []
-
-  return (
-    <div className="panel result-panel">
-      <div className="panel-hd">
-        <h3>查询结果</h3>
-        <div className="hd-tags">
-          {result.needs_clarification && <span className="badge badge-warn">需要追问确认</span>}
-          {debugMode && (
-            <span className="badge">
-              {result.mode === 'llm' ? '模型生成' : result.mode === 'data' ? '行情直查' : '规则兜底'}
-            </span>
-          )}
-        </div>
-      </div>
-
-      <StructuredCard structured={result.structured} />
-
-      <div className="answer-card">
-        <RichMarkdown text={result.answer} />
-      </div>
-
-      {options.length > 0 && (
-        <div className="clarify-row">
-          <span className="clarify-label">
-            {missing.includes('material') ? '选择原料快速查询：' : '点击规格/纯度继续确认：'}
-          </span>
-          {options.map((opt) => (
-            <button
-              key={opt}
-              type="button"
-              className="option-chip"
-              disabled={loading}
-              onClick={() => onPickOption(opt)}
-            >
-              {opt}
-            </button>
-          ))}
-        </div>
-      )}
-
-      {sources.length > 0 && (
-        <details className="sources-box">
-          <summary>查看参考依据（{sources.length} 条）</summary>
-          <ul>
-            {sources.map((s, idx) => (
-              <li key={idx}>
-                <strong>[{s.type}] {s.title}</strong>
-                {debugMode && typeof s.score === 'number' && <span className="score-tag">匹配度 {s.score}</span>}
-                <p>{s.text}</p>
-              </li>
-            ))}
-          </ul>
-        </details>
-      )}
-    </div>
+    </aside>
   )
 }

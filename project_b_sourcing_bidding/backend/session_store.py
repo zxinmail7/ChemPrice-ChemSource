@@ -24,7 +24,21 @@ BASE = os.path.dirname(os.path.abspath(__file__))
 DB_PATH = os.getenv("SESSION_DB", os.path.join(BASE, "..", "data", "b_sessions.db"))
 
 _LOCK = threading.Lock()
-_REUSABLE_STATUSES = ("done", "degraded", "skipped")
+_REUSABLE_STATUSES = ("done",)
+MAX_STORED_RUNS = int(os.getenv("SESSION_MAX_RUNS", "100") or 100)
+
+
+def _prune_old_runs(conn: sqlite3.Connection) -> None:
+    """保留最近 MAX_STORED_RUNS 条任务记录，防止 SQLite 数据库无限膨胀。"""
+    limit = max(10, int(os.getenv("SESSION_MAX_RUNS", str(MAX_STORED_RUNS)) or MAX_STORED_RUNS))
+    stale = conn.execute(
+        "SELECT run_id FROM task_runs ORDER BY updated_at DESC LIMIT -1 OFFSET ?",
+        (limit,),
+    ).fetchall()
+    if stale:
+        stale_ids = [(r["run_id"],) for r in stale]
+        conn.executemany("DELETE FROM task_steps WHERE run_id=?", stale_ids)
+        conn.executemany("DELETE FROM task_runs WHERE run_id=?", stale_ids)
 
 
 def _db_path() -> str:
@@ -143,6 +157,7 @@ def create_run(
                         now,
                     ),
                 )
+            _prune_old_runs(conn)
             conn.commit()
         finally:
             conn.close()

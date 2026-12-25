@@ -84,14 +84,17 @@ def test_search_suppliers_filtered():
 
     east_keywords = agent_tools._REGION_PROVINCES["华东"]
     east = agent_tools.search_suppliers_filtered("甲醇", top_k=10, province="华东")
+    assert len(east["suppliers"]) > 0
     for s in east["suppliers"]:
         assert any(k in (s["province"] + s["city"]) for k in east_keywords)
 
     hazmat = agent_tools.search_suppliers_filtered("甲醇", top_k=10, qualification="危化")
+    assert len(hazmat["suppliers"]) > 0
     for s in hazmat["suppliers"]:
-        assert "危化" in s["qualification"]
+        assert ("危险化学品" in s["qualification"]) or ("危化" in s["qualification"])
 
     high_credit = agent_tools.search_suppliers_filtered("甲醇", top_k=10, min_credit="AA")
+    assert len(high_credit["suppliers"]) > 0
     for s in high_credit["suppliers"]:
         assert s["credit_rating"] in ("AAA", "AA")
 

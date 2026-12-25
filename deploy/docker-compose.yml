@@ -3,11 +3,14 @@ services:
     build:
       context: ../project_a_price_qa
       dockerfile: Dockerfile
+      args:
+        VITE_PEER_APP_URL: "${VITE_PEER_APP_URL_A:-}"
     container_name: chemprocure-project-a
     restart: unless-stopped
     environment:
       PORT: "8010"
       API_TOKEN: "${API_TOKEN:-}"
+      ADMIN_API_TOKEN: "${ADMIN_API_TOKEN:-}"
       CORS_ORIGINS: "${CORS_ORIGINS_A:-http://127.0.0.1:8081}"
       LLM_MODE: "${LLM_MODE:-rule}"
       LLM_PROVIDER: "${LLM_PROVIDER:-deepseek}"
@@ -45,11 +48,14 @@ services:
     build:
       context: ../project_b_sourcing_bidding
       dockerfile: Dockerfile
+      args:
+        VITE_PEER_APP_URL: "${VITE_PEER_APP_URL_B:-}"
     container_name: chemprocure-project-b
     restart: unless-stopped
     environment:
       PORT: "8020"
       API_TOKEN: "${API_TOKEN:-}"
+      ADMIN_API_TOKEN: "${ADMIN_API_TOKEN:-}"
       CORS_ORIGINS: "${CORS_ORIGINS_B:-http://127.0.0.1:8082}"
       PROJECT_A_URL: "http://project-a:8010"
       PROJECT_A_API_TOKEN: "${API_TOKEN:-}"
@@ -84,8 +90,8 @@ services:
         max-size: "20m"
         max-file: "5"
 
-  # 可选：PostgreSQL + pgvector（默认不启用，避免增加轻量部署负担；
-  # 需要启用时运行：docker compose --env-file .env.prod --profile postgres up -d）
+  # 可选：离线数仓 / SQL 迁移演练库（PostgreSQL + pgvector；默认应用运行态读取本地结构化数据与 SQLite，
+  # 需要做数仓导入或窗口函数 SQL 演练时运行：docker compose --env-file .env.prod --profile postgres up -d）
   postgres:
     image: pgvector/pgvector:pg16
     container_name: chemprocure-postgres

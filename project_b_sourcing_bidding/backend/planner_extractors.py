@@ -274,7 +274,7 @@ def _extract_params(query, override_params=None):
 
     qualification = None
     if any(k in norm_text for k in ("危险化学品经营许可证", "危化证", "危化")):
-        qualification = "危化"
+        qualification = "危险化学品经营许可证"
     elif any(k in norm_text for k in ("安全生产许可证", "安许")):
         qualification = "安全生产许可证"
     elif "ISO9001" in norm_text.upper():

@@ -62,6 +62,7 @@ def stream_run(
     mode = "rule_fallback"
     task_type = "sourcing"
     active_run_id = run_id
+    usage_ended = False
 
     try:
         # 断点续跑：若指定 run_id 且 resume=True，复用已落盘的 plan 与已完成步骤上下文
@@ -69,7 +70,11 @@ def stream_run(
         reusable_steps = session_store.completed_steps(run_id) if saved_run else {}
 
         if saved_run and isinstance(saved_run.get("plan"), dict):
-            plan = saved_run["plan"]
+            plan = dict(saved_run["plan"])
+            plan["extracted_params"] = dict(plan.get("extracted_params") or {})
+            for k, v in (params or {}).items():
+                if v is not None and v != "":
+                    plan["extracted_params"][k] = v
             mode = saved_run.get("mode") or "rule_fallback"
             warnings = list(saved_run.get("warnings") or [])
             plan_ms = 0.0
@@ -226,6 +231,20 @@ def stream_run(
 
         yield ("reflection", reflection)
 
+        usage_summary = usage_meter.end(tier=mode)
+        usage_ended = True
+        if isinstance(result, dict):
+            meta = dict(result.get("meta") or {})
+            meta["turn_usage"] = {
+                "prompt_tokens": usage_summary.get("prompt_tokens", 0),
+                "completion_tokens": usage_summary.get("completion_tokens", 0),
+                "total_tokens": usage_summary.get("total_tokens", 0),
+                "calls": usage_summary.get("calls", 0),
+                "cost_cny": usage_summary.get("cost_cny", 0.0),
+                "priced": usage_meter.priced(),
+            }
+            result["meta"] = meta
+
         final_payload = {
             "ok": True,
             "mode": mode,
@@ -255,7 +274,8 @@ def stream_run(
                 pass
         yield ("final", final_payload)
     finally:
-        usage_meter.end(tier=mode)
+        if not usage_ended:
+            usage_meter.end(tier=mode)
         trace.finish(
             output=final_summary,
             metadata={"mode": mode, "task_type": task_type, "run_id": active_run_id},

@@ -31,24 +31,54 @@ function authHeaders(extra = {}) {
 }
 
 export async function fetchAgentStatus() {
+  const started = performance.now();
   try {
     const resp = await fetch('/api/agent/status', {
       headers: authHeaders(),
     });
+    const latencyMs = Math.max(1, Math.round(performance.now() - started));
     if (resp.status === 401) {
-      return { reachable: true, unauthorized: true, error: '需要访问口令验证' };
+      return { reachable: true, unauthorized: true, latencyMs: null, error: '需要访问口令验证' };
     }
     if (!resp.ok) {
-      return { reachable: false, error: `服务响应状态 ${resp.status}` };
+      return { reachable: false, latencyMs: null, error: `服务响应状态 ${resp.status}` };
     }
     const data = await resp.json();
-    return { reachable: true, unauthorized: false, ...data };
+    return { reachable: true, unauthorized: false, latencyMs, ...data };
   } catch {
     return {
       reachable: false,
       unauthorized: false,
+      latencyMs: null,
       error: '服务暂未连接',
     };
+  }
+}
+
+export async function fetchAgentRuns(sessionId = '', limit = 15) {
+  try {
+    const qs = new URLSearchParams({ limit: String(limit) });
+    if (sessionId) qs.set('session_id', sessionId);
+    const resp = await fetch(`/api/agent/runs?${qs.toString()}`, {
+      headers: authHeaders(),
+    });
+    if (!resp.ok) return null;
+    const data = await resp.json();
+    return Array.isArray(data?.runs) ? data.runs : [];
+  } catch {
+    return null;
+  }
+}
+
+export async function fetchCost() {
+  try {
+    const resp = await fetch('/api/cost', {
+      headers: authHeaders(),
+    });
+    if (!resp.ok) return null;
+    return await resp.json();
+  } catch {
+    return null;
   }
 }
 
@@ -103,20 +133,25 @@ function dispatchFrame(rawBlock, handlers) {
 }
 
 export async function streamAgentRun(
-  { query, params = {}, enableReflection = true },
+  { query, params = {}, enableReflection = true, sessionId = null, runId = null, resume = false },
   handlers = {},
   signal
 ) {
   let resp;
   try {
+    const body = {
+      query,
+      params,
+      enable_reflection: enableReflection,
+    };
+    if (sessionId) body.session_id = sessionId;
+    if (runId) body.run_id = runId;
+    if (resume) body.resume = true;
+
     resp = await fetch('/api/agent/stream', {
       method: 'POST',
       headers: authHeaders({ 'Content-Type': 'application/json' }),
-      body: JSON.stringify({
-        query,
-        params,
-        enable_reflection: enableReflection,
-      }),
+      body: JSON.stringify(body),
       signal,
     });
   } catch (err) {
@@ -126,7 +161,7 @@ export async function streamAgentRun(
     }
     handlers.onError?.({
       code: 'NETWORK_ERROR',
-      message: '无法连接后端服务，请确认 8020 端口已启动',
+      message: '无法连接后端服务，请确认 ChemSource 后端已启动',
     });
     return;
   }

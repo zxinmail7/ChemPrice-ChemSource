@@ -397,6 +397,8 @@ class Orchestrator:
                 step_no += 1
                 yield self._thought_event(step_no, q, f"已核对「{material}」规格（{chosen_spec or '默认'}），调用 predict_price 进行近 {days} 天价格预测。")
                 args_pred = {"material": material, "days": days}
+                if chosen_spec:
+                    args_pred["spec"] = chosen_spec
                 yield {"type": "tool_call", "step": step_no, "tool": "predict_price", "args": args_pred}
                 pred_res = self._invoke_observed("predict_price", args_pred)
                 steps_summary.append({

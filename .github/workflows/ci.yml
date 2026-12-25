@@ -23,10 +23,10 @@ jobs:
           python -m venv project_b_sourcing_bidding/.venv
           project_b_sourcing_bidding/.venv/bin/pip install -r project_b_sourcing_bidding/backend/requirements.txt -r project_b_sourcing_bidding/requirements-dev.txt ruff
 
-      - name: Ruff lint & Python syntax check (A & B)
+      - name: Ruff lint & Python syntax check (A, B, scripts & deploy)
         run: |
-          project_a_price_qa/.venv/bin/ruff check project_a_price_qa/backend project_a_price_qa/tests
-          project_b_sourcing_bidding/.venv/bin/ruff check project_b_sourcing_bidding/backend project_b_sourcing_bidding/tests
+          project_a_price_qa/.venv/bin/ruff check project_a_price_qa/backend project_a_price_qa/tests project_a_price_qa/scripts scripts deploy
+          project_b_sourcing_bidding/.venv/bin/ruff check project_b_sourcing_bidding/backend project_b_sourcing_bidding/tests project_b_sourcing_bidding/scripts
 
       - name: Project A unit tests & offline contract + eval regression
         working-directory: project_a_price_qa

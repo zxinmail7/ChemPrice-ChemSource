@@ -1,14 +1,8 @@
-import React from 'react'
+import React, { useRef } from 'react'
 
-const QUICK_PROMPTS = [
-  { label: '甲醇现在什么价格？', hint: '先查规格再报价' },
-  { label: '95%甲醇现在多少钱？', hint: '规格冲突追问' },
-  { label: '帮我查一下最近价格', hint: '缺原料名追问' },
-  { label: '预测甲醇近15天价格趋势', hint: '预测 + 价格表' },
-  { label: '危险化学品经营需要什么资质？', hint: '法规知识问答' },
-]
+export default function ChatInput({ value, onChange, onSend, onAbort, loading }) {
+  const textareaRef = useRef(null)
 
-export default function ChatInput({ value, onChange, onSend, onClear, loading, hasMessages }) {
   const handleKeyDown = (e) => {
     if (e.key === 'Enter' && !e.shiftKey) {
       e.preventDefault()
@@ -19,51 +13,46 @@ export default function ChatInput({ value, onChange, onSend, onClear, loading, h
   }
 
   return (
-    <div className="composer-panel">
-      <div className="quick-row">
-        {QUICK_PROMPTS.map((item) => (
-          <button
-            key={item.label}
-            type="button"
-            className="quick-pill"
-            disabled={loading}
-            onClick={() => onSend(item.label)}
-            title={item.hint}
-          >
-            <span>{item.label}</span>
-            <small>{item.hint}</small>
-          </button>
-        ))}
-      </div>
-
-      <div className="composer-box">
+    <div className="composer-wrap">
+      <div className="composer-bar">
         <textarea
-          rows={2}
+          ref={textareaRef}
+          rows={1}
+          className="composer-input"
           value={value}
           onChange={(e) => onChange(e.target.value)}
           onKeyDown={handleKeyDown}
-          placeholder="输入原料问价、纯度规格、走势预测或采购法规问题（Enter 发送，Shift+Enter 换行）…"
+          placeholder="向 ChemPrice 提问原料价格、趋势预测或合规要求…"
           disabled={loading}
         />
-        <div className="composer-actions">
-          {hasMessages && (
+        <div className="composer-right">
+          {loading ? (
             <button
               type="button"
-              className="btn-ghost"
-              onClick={onClear}
-              disabled={loading}
+              className="send-btn is-stop"
+              onClick={onAbort}
+              title="停止当前生成"
+              aria-label="停止生成"
             >
-              清空会话
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor">
+                <rect x="6" y="6" width="12" height="12" rx="2" />
+              </svg>
+            </button>
+          ) : (
+            <button
+              type="button"
+              className="send-btn"
+              onClick={() => onSend(value)}
+              disabled={!value.trim()}
+              title="发送（Enter）"
+              aria-label="发送提问"
+            >
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+                <path d="M22 2L11 13" />
+                <path d="M22 2L15 22L11 13L2 9L22 2Z" />
+              </svg>
             </button>
           )}
-          <button
-            type="button"
-            className="btn-primary"
-            onClick={() => onSend(value)}
-            disabled={loading || !value.trim()}
-          >
-            {loading ? '执行中…' : '发送'}
-          </button>
         </div>
       </div>
     </div>

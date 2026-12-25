@@ -183,11 +183,11 @@
         "expected_params": {
           "material": "聚乙烯",
           "province": "华东",
-          "qualification": "危化",
+          "qualification": "危险化学品经营许可证",
           "min_credit": "AA",
           "top_k": 5
         },
-        "min_suppliers": 0,
+        "min_suppliers": 1,
         "doc_must_contain": [],
         "expected_reflection_codes": []
       }
@@ -205,9 +205,9 @@
           "qualification": "安全生产许可证",
           "top_k": 3
         },
-        "min_suppliers": 0,
+        "min_suppliers": 1,
         "doc_must_contain": [],
-        "expected_reflection_codes": []
+        "expected_reflection_codes": ["SOURCING_EMPTY_RELAXED"]
       }
     },
     {
@@ -250,13 +250,13 @@
         "expected_params": {
           "material": "甲醇",
           "province": "华东",
-          "qualification": "危化",
+          "qualification": "危险化学品经营许可证",
           "quantity": "100",
           "method": "公开招标"
         },
         "min_suppliers": 1,
         "doc_must_contain": ["招标公告", "MSDS", "本地历史成交参考"],
-        "expected_reflection_codes": ["HAZMAT_COMPLIANCE", "SOURCING_EMPTY_RELAXED"]
+        "expected_reflection_codes": ["HAZMAT_COMPLIANCE"]
       }
     },
     {
@@ -318,7 +318,7 @@
         "expected_params": {
           "material": "双氧水",
           "province": "火星省",
-          "qualification": "危化"
+          "qualification": "危险化学品经营许可证"
         },
         "min_suppliers": 1,
         "doc_must_contain": [],
@@ -338,7 +338,7 @@
           "qualification": "安全生产许可证",
           "top_k": 4
         },
-        "min_suppliers": 0,
+        "min_suppliers": 1,
         "doc_must_contain": [],
         "expected_reflection_codes": []
       }
@@ -393,7 +393,7 @@
         "expected_params": {
           "material": "环氧丙烷",
           "province": "华东",
-          "qualification": "危化",
+          "qualification": "危险化学品经营许可证",
           "quantity": "150",
           "method": "邀请招标",
           "deadline": "10"

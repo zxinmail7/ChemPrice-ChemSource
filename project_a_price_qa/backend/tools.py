@@ -81,6 +81,7 @@ class AskInput(BaseModel):
 class PriceInput(BaseModel):
     material: str = Field(..., min_length=1, description="原料名")
     days: int = Field(30, ge=5, le=365, description="回看天数")
+    spec: Optional[str] = Field(None, description="可选规格/纯度，如 99.9%")
 
 
 class MaterialProfileInput(BaseModel):
@@ -99,7 +100,7 @@ def _ask(inp):
 
 
 def _price(inp):
-    r = agents.predict_price(inp.material, inp.days)
+    r = agents.predict_price(inp.material, inp.days, spec=inp.spec)
     if "error" in r:
         # 双形态返回的归一：业务对象不存在，不是「成功但带 error 键」
         raise ToolError(ERR_NOT_FOUND, str(r.get("error") or "未找到该原料的价格数据"),

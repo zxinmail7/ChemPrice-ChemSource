@@ -10,6 +10,7 @@
 import atexit
 import base64
 from collections import deque
+from contextvars import ContextVar
 from datetime import datetime, timezone
 import json
 import os
@@ -26,9 +27,10 @@ _ROOT = os.path.dirname(_BASE)
 
 _LOCK = threading.Lock()
 _FILE_LOCK = threading.Lock()
-_LOCAL = threading.local()
+_TRACE_CTX_VAR: ContextVar[Optional[Dict[str, Any]]] = ContextVar("a_obs_trace_ctx", default=None)
 _RECENT_EVENTS: deque = deque(maxlen=300)
 _RECENT_TRACES: deque = deque(maxlen=100)
+_RECENT_TRACES_FILE: Optional[str] = None
 _QUEUE: queue.Queue = queue.Queue(maxsize=2000)
 
 _STARTED = False
@@ -179,13 +181,17 @@ def _emit(event_type: str, body: Dict[str, Any]) -> None:
 
 
 def _write_local_trace(record: Dict[str, Any]) -> None:
+    global _RECENT_TRACES_FILE
     try:
         safe_rec = _safe_json_obj(record)
+        path = local_trace_path()
         with _LOCK:
+            if _RECENT_TRACES_FILE != path:
+                _RECENT_TRACES.clear()
+                _RECENT_TRACES_FILE = path
             _RECENT_TRACES.append(safe_rec)
         if not _CFG.get("local_trace_enabled", True):
             return
-        path = local_trace_path()
         line = json.dumps(safe_rec, ensure_ascii=False) + "\n"
         with _FILE_LOCK:
             os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
@@ -203,7 +209,8 @@ def _write_local_trace(record: Dict[str, Any]) -> None:
 
 
 def current_trace_id() -> Optional[str]:
-    return getattr(_LOCAL, "trace_id", None)
+    ctx = _TRACE_CTX_VAR.get()
+    return ctx.get("trace_id") if isinstance(ctx, dict) else None
 
 
 def start_trace(
@@ -214,18 +221,21 @@ def start_trace(
 ) -> str:
     trace_id = uuid.uuid4().hex
     try:
-        _LOCAL.trace_id = trace_id
-        _LOCAL.trace_name = name
-        _LOCAL.trace_start = time.time()
-        _LOCAL.trace_input = input_data
-        _LOCAL.session_id = session_id
-        _LOCAL.trace_meta = dict(metadata or {})
-        _LOCAL.spans = []
-        _LOCAL.generations = []
+        started = time.time()
+        _TRACE_CTX_VAR.set({
+            "trace_id": trace_id,
+            "trace_name": name,
+            "trace_start": started,
+            "trace_input": input_data,
+            "session_id": session_id,
+            "trace_meta": dict(metadata or {}),
+            "spans": [],
+            "generations": [],
+        })
         body: Dict[str, Any] = {
             "id": trace_id,
             "name": name,
-            "timestamp": _iso_utc(_LOCAL.trace_start),
+            "timestamp": _iso_utc(started),
         }
         if input_data is not None:
             body["input"] = input_data
@@ -244,28 +254,29 @@ def end_trace(
     metadata: Optional[Dict[str, Any]] = None,
 ) -> None:
     try:
-        trace_id = getattr(_LOCAL, "trace_id", None)
-        if not trace_id:
+        ctx = _TRACE_CTX_VAR.get()
+        if not isinstance(ctx, dict) or not ctx.get("trace_id"):
             return
-        started = getattr(_LOCAL, "trace_start", None)
+        trace_id = ctx["trace_id"]
+        started = ctx.get("trace_start")
         duration_ms = round((time.time() - started) * 1000, 2) if started else None
-        meta = dict(getattr(_LOCAL, "trace_meta", None) or {})
+        meta = dict(ctx.get("trace_meta") or {})
         meta.update(metadata or {})
         if duration_ms is not None:
             meta["duration_ms"] = duration_ms
 
-        spans = list(getattr(_LOCAL, "spans", None) or [])
-        generations = list(getattr(_LOCAL, "generations", None) or [])
+        spans = list(ctx.get("spans") or [])
+        generations = list(ctx.get("generations") or [])
         tok_in = sum(int((g.get("usage") or {}).get("input") or 0) for g in generations)
         tok_out = sum(int((g.get("usage") or {}).get("output") or 0) for g in generations)
 
         local_record = {
             "trace_id": trace_id,
             "timestamp": _iso_utc(),
-            "name": getattr(_LOCAL, "trace_name", "agent_request"),
-            "session_id": getattr(_LOCAL, "session_id", None),
+            "name": ctx.get("trace_name", "agent_request"),
+            "session_id": ctx.get("session_id"),
             "duration_ms": duration_ms,
-            "input": getattr(_LOCAL, "trace_input", None),
+            "input": ctx.get("trace_input"),
             "output": output_data,
             "metadata": meta,
             "nodes": [s["name"] for s in spans] + [g["name"] for g in generations],
@@ -277,7 +288,7 @@ def end_trace(
 
         body: Dict[str, Any] = {
             "id": trace_id,
-            "name": getattr(_LOCAL, "trace_name", "agent_request"),
+            "name": ctx.get("trace_name", "agent_request"),
             "timestamp": _iso_utc(),
             "metadata": meta,
         }
@@ -287,14 +298,10 @@ def end_trace(
     except Exception:  # noqa: BLE001
         pass
     finally:
-        _LOCAL.trace_id = None
-        _LOCAL.trace_name = None
-        _LOCAL.trace_start = None
-        _LOCAL.trace_input = None
-        _LOCAL.session_id = None
-        _LOCAL.trace_meta = None
-        _LOCAL.spans = None
-        _LOCAL.generations = None
+        ctx_cur = _TRACE_CTX_VAR.get()
+        if isinstance(ctx_cur, dict):
+            ctx_cur.clear()
+        _TRACE_CTX_VAR.set(None)
 
 
 def record_span(
@@ -317,7 +324,8 @@ def record_span(
         meta = dict(metadata or {})
         meta["duration_ms"] = dur_ms
 
-        spans = getattr(_LOCAL, "spans", None)
+        ctx = _TRACE_CTX_VAR.get()
+        spans = ctx.get("spans") if isinstance(ctx, dict) else None
         if isinstance(spans, list):
             spans.append({
                 "name": name,
@@ -383,7 +391,8 @@ def record_generation(
                 "unit": "TOKENS",
             }
 
-        generations = getattr(_LOCAL, "generations", None)
+        ctx = _TRACE_CTX_VAR.get()
+        generations = ctx.get("generations") if isinstance(ctx, dict) else None
         if isinstance(generations, list):
             generations.append({
                 "name": name,
@@ -420,24 +429,41 @@ def record_generation(
         pass
 
 
+def _read_tail_lines(path: str, limit: int, max_tail_bytes: int = 262144) -> List[str]:
+    """倒序截尾读取文件末尾字节并切出最后 limit 行，避免全文件持锁解析。"""
+    with _FILE_LOCK:
+        size = os.path.getsize(path)
+        read_len = min(size, max_tail_bytes)
+        with open(path, "rb") as f:
+            if size > read_len:
+                f.seek(size - read_len)
+            chunk = f.read(read_len)
+    text = chunk.decode("utf-8", errors="ignore")
+    lines = [ln.strip() for ln in text.splitlines() if ln.strip()]
+    if size > read_len and lines:
+        lines = lines[1:]  # 丢弃可能截断的首行片段
+    return lines[-limit:]
+
+
 def read_local_traces(limit: int = 10) -> List[Dict[str, Any]]:
-    """读取最近 N 条本地全链路追踪记录（按时间倒序，最新在前）。"""
+    """读取最近 N 条本地全链路追踪记录（优先读内存队列，否则倒序截尾读取，最新在前）。"""
+    safe_limit = max(1, int(limit or 10))
     path = local_trace_path()
-    if os.path.isfile(path):
-        rows: List[Dict[str, Any]] = []
-        with _FILE_LOCK:
-            with open(path, encoding="utf-8") as f:
-                for line in f:
-                    line = line.strip()
-                    if not line:
-                        continue
-                    try:
-                        rows.append(json.loads(line))
-                    except Exception:
-                        continue
-        return list(reversed(rows[-limit:]))
     with _LOCK:
-        return list(reversed(list(_RECENT_TRACES)[-limit:]))
+        if _RECENT_TRACES and (_RECENT_TRACES_FILE == path or not os.path.isfile(path)):
+            if len(_RECENT_TRACES) >= safe_limit or not os.path.isfile(path):
+                return list(reversed(list(_RECENT_TRACES)[-safe_limit:]))
+    if os.path.isfile(path):
+        raw_lines = _read_tail_lines(path, safe_limit)
+        rows: List[Dict[str, Any]] = []
+        for line in raw_lines:
+            try:
+                rows.append(json.loads(line))
+            except Exception:
+                continue
+        return list(reversed(rows[-safe_limit:]))
+    with _LOCK:
+        return list(reversed(list(_RECENT_TRACES)[-safe_limit:]))
 
 
 def recent_events(trace_id: Optional[str] = None, limit: int = 50) -> List[Dict[str, Any]]:
