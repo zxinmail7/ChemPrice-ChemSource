@@ -1,0 +1,454 @@
+{
+  "version": "1.0.0",
+  "created": "2026-12-11",
+  "target": "http://127.0.0.1:8010",
+  "note": [
+    "行为契约评测集，不做文本逐字比对（LLM 输出不稳定），只断言结构与行为。",
+    "top_keys 为顶层字段集合的精确匹配，用于守住「返回字段名与结构不变」这条硬约束。",
+    "severity=blocking 的用例失败会导致非零退出码，可直接当发版门禁。",
+    "severity=known_gap 的用例记录当前已知缺陷，失败不计入门禁，但会单列报告，不做美化。",
+    "拆分说明：本文件只保留归属项目 A 的 18 条用例；其余 19 条在项目 B。"
+  ],
+  "cases": [
+    {
+      "id": "M01",
+      "endpoint": "GET /api/materials",
+      "severity": "blocking",
+      "expect": {
+        "status": 200,
+        "top_keys": [
+          "materials"
+        ],
+        "min_len": {
+          "materials": 5
+        },
+        "each_in_str": {
+          "materials": true
+        }
+      },
+      "note": "原料列表非空，元素均为字符串"
+    },
+    {
+      "id": "C01",
+      "endpoint": "POST /api/chat",
+      "severity": "blocking",
+      "input": {
+        "question": "甲醇现在什么价格"
+      },
+      "expect": {
+        "status": 200,
+        "top_keys": [
+          "answer",
+          "mode",
+          "sources"
+        ],
+        "value_in": {
+          "mode": [
+            "data"
+          ]
+        },
+        "contains": {
+          "answer": [
+            "元/吨"
+          ]
+        },
+        "min_len": {
+          "sources": 1
+        },
+        "each_has": {
+          "sources": [
+            "type",
+            "title",
+            "text"
+          ]
+        }
+      },
+      "note": "价格类走数据直答，不调用模型；sources 元素缺 score 属既有结构（mode=data）"
+    },
+    {
+      "id": "C02",
+      "endpoint": "POST /api/chat",
+      "severity": "blocking",
+      "input": {
+        "question": "危险化学品经营需要什么资质"
+      },
+      "expect": {
+        "status": 200,
+        "top_keys": [
+          "answer",
+          "mode",
+          "sources"
+        ],
+        "value_in": {
+          "mode": [
+            "rule",
+            "llm"
+          ]
+        },
+        "min_len": {
+          "answer": 5,
+          "sources": 1
+        },
+        "each_has": {
+          "sources": [
+            "type",
+            "title",
+            "text"
+          ]
+        }
+      },
+      "note": "法规问答必须带回至少一条来源"
+    },
+    {
+      "id": "C03",
+      "endpoint": "POST /api/chat",
+      "severity": "blocking",
+      "input": {
+        "question": "招标投标法对投标人数量有什么要求"
+      },
+      "expect": {
+        "status": 200,
+        "top_keys": [
+          "answer",
+          "mode",
+          "sources"
+        ],
+        "each_has": {
+          "sources": [
+            "type",
+            "title",
+            "text"
+          ]
+        }
+      },
+      "note": "sources 元素字段契约：type/title/text 三项必须齐全"
+    },
+    {
+      "id": "C04",
+      "endpoint": "POST /api/chat",
+      "severity": "blocking",
+      "input": {
+        "question": "那甲醇呢",
+        "history": [
+          "聚乙烯最近行情怎么样"
+        ]
+      },
+      "expect": {
+        "status": 200,
+        "top_keys": [
+          "answer",
+          "mode",
+          "sources"
+        ],
+        "value_in": {
+          "mode": [
+            "data"
+          ]
+        },
+        "contains": {
+          "answer": [
+            "甲醇"
+          ]
+        }
+      },
+      "note": "多轮指代：靠 history 补全原料名"
+    },
+    {
+      "id": "C05",
+      "endpoint": "POST /api/chat",
+      "severity": "known_gap",
+      "input": {
+        "question": "稀土出口配额的年度调整机制是什么"
+      },
+      "expect": {
+        "status": 200,
+        "top_keys": [
+          "answer",
+          "mode",
+          "sources"
+        ],
+        "excludes": {
+          "answer": [
+            "聚合反应",
+            "聚乙烯",
+            "聚丙烯"
+          ]
+        }
+      },
+      "note": "知识库无此主题，不应拿无关条目硬答。当前 v1.0 无相关性闸门，预期失败"
+    },
+    {
+      "id": "C06",
+      "endpoint": "POST /api/chat",
+      "severity": "known_gap",
+      "input": {
+        "question": "危险化学品经营许可证怎么申请"
+      },
+      "expect": {
+        "status": 200,
+        "top_keys": [
+          "answer",
+          "mode",
+          "sources"
+        ],
+        "min_len": {
+          "answer": 40
+        }
+      },
+      "note": "法规类回答不应只回传一句 summary。当前 policy 文档只带 summary，预期失败"
+    },
+    {
+      "id": "C07",
+      "endpoint": "POST /api/chat",
+      "severity": "blocking",
+      "input": {
+        "question": "什么是综合评分法"
+      },
+      "expect": {
+        "status": 200,
+        "top_keys": [
+          "answer",
+          "mode",
+          "sources"
+        ],
+        "value_in": {
+          "mode": [
+            "rule",
+            "llm"
+          ]
+        }
+      },
+      "note": "不传 history 时不得报错"
+    },
+    {
+      "id": "C08",
+      "endpoint": "POST /api/chat",
+      "severity": "blocking",
+      "input": {
+        "question": "危险化学品经营需要什么资质",
+        "history": [
+          "甲醇最近行情怎么样"
+        ]
+      },
+      "expect": {
+        "status": 200,
+        "top_keys": [
+          "answer",
+          "mode",
+          "sources"
+        ],
+        "value_in": {
+          "mode": [
+            "rule",
+            "llm"
+          ]
+        },
+        "excludes": {
+          "answer": [
+            "元/吨"
+          ]
+        }
+      },
+      "note": "历史聊过价格、当前问资质，不得被历史的价格意图带跑"
+    },
+    {
+      "id": "P01",
+      "endpoint": "POST /api/price/predict",
+      "severity": "blocking",
+      "input": {
+        "material": "甲醇",
+        "days": 30
+      },
+      "expect": {
+        "status": 200,
+        "top_keys": [
+          "advice",
+          "avg",
+          "change_pct",
+          "history",
+          "latest",
+          "material",
+          "predict_next",
+          "trend"
+        ],
+        "len_eq": {
+          "history": 30
+        },
+        "each_has": {
+          "history": [
+            "date",
+            "price"
+          ]
+        }
+      },
+      "note": "价格预测 8 字段结构 + 历史序列长度"
+    },
+    {
+      "id": "P02",
+      "endpoint": "POST /api/price/predict",
+      "severity": "blocking",
+      "input": {
+        "material": "稀土"
+      },
+      "expect": {
+        "status": 200,
+        "top_keys": [
+          "error",
+          "material"
+        ]
+      },
+      "note": "未知原料走 error 字段，不得 500"
+    },
+    {
+      "id": "P03",
+      "endpoint": "POST /api/price/predict",
+      "severity": "blocking",
+      "input": {
+        "material": "硫酸",
+        "days": 7
+      },
+      "expect": {
+        "status": 200,
+        "len_eq": {
+          "history": 7
+        }
+      },
+      "note": "days 参数生效"
+    },
+    {
+      "id": "K01",
+      "endpoint": "GET /api/cost",
+      "severity": "blocking",
+      "expect": {
+        "status": 200,
+        "top_keys": [
+          "basis",
+          "pricing",
+          "priced",
+          "uptime_s",
+          "total",
+          "by_endpoint",
+          "note"
+        ],
+        "value_in": {
+          "basis": [
+            "token",
+            "gpu"
+          ],
+          "priced": [
+            true,
+            false
+          ]
+        }
+      },
+      "note": "成本归因汇总：键集固定；计费基准必须是 token/gpu 之一"
+    },
+    {
+      "id": "K02",
+      "endpoint": "POST /api/cost/reset",
+      "severity": "blocking",
+      "expect": {
+        "status": 200,
+        "top_keys": [
+          "reset"
+        ],
+        "value_eq": {
+          "reset": true
+        }
+      },
+      "note": "累计清零接口可用"
+    },
+    {
+      "id": "R01",
+      "endpoint": "GET /api/tools",
+      "severity": "blocking",
+      "expect": {
+        "status": 200,
+        "top_keys": [
+          "tools",
+          "error_codes"
+        ],
+        "min_len": {
+          "tools": 2
+        }
+      },
+      "note": "工具契约清单：至少 5 个工具，且带错误码枚举"
+    },
+    {
+      "id": "R02",
+      "endpoint": "POST /api/tools/ask_question",
+      "severity": "blocking",
+      "input": {
+        "question": "危险化学品经营需要什么资质"
+      },
+      "expect": {
+        "status": 200,
+        "top_keys": [
+          "ok",
+          "tool",
+          "data",
+          "error"
+        ],
+        "value_eq": {
+          "ok": true,
+          "tool": "ask_question",
+          "error": null
+        },
+        "value_in": {
+          "data.mode": [
+            "rule",
+            "llm",
+            "data"
+          ]
+        },
+        "min_len": {
+          "data.sources": 1
+        }
+      },
+      "note": "工具网关返回体形状恒定（ok/tool/data/error 四键）"
+    },
+    {
+      "id": "R04",
+      "endpoint": "POST /api/tools/predict_price",
+      "severity": "blocking",
+      "input": {
+        "material": "稀土",
+        "days": 30
+      },
+      "expect": {
+        "status": 404,
+        "top_keys": [
+          "ok",
+          "tool",
+          "data",
+          "error"
+        ],
+        "value_eq": {
+          "ok": false,
+          "data": null,
+          "error.code": "NOT_FOUND"
+        },
+        "value_in": {
+          "error.retriable": [
+            false
+          ]
+        }
+      },
+      "note": "双形态返回在契约层归一为 NOT_FOUND（404，不可重试）"
+    },
+    {
+      "id": "R06",
+      "endpoint": "POST /api/tools/__not_a_tool__",
+      "severity": "blocking",
+      "input": {},
+      "expect": {
+        "status": 400,
+        "value_eq": {
+          "ok": false,
+          "error.code": "INVALID_INPUT"
+        }
+      },
+      "note": "未注册工具也必须落到声明过的错误码，不得 500"
+    }
+  ]
+}

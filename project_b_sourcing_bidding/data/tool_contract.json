@@ -1,0 +1,198 @@
+{
+  "tools": [
+    {
+      "name": "search_suppliers",
+      "title": "智能寻源",
+      "http": "POST /api/sourcing",
+      "input_schema": {
+        "properties": {
+          "material": {
+            "description": "原料名，如 甲醇",
+            "minLength": 1,
+            "title": "Material",
+            "type": "string"
+          },
+          "top_k": {
+            "default": 10,
+            "description": "返回供应商条数上限",
+            "maximum": 50,
+            "minimum": 1,
+            "title": "Top K",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "material"
+        ],
+        "title": "SourcingInput",
+        "type": "object"
+      },
+      "output_keys": [
+        "suppliers"
+      ],
+      "notes": "suppliers 元素固定 7 字段；按信用等级 AAA>AA>A>BBB 降序"
+    },
+    {
+      "name": "generate_tender_doc",
+      "title": "招标文件生成",
+      "http": "POST /api/tender/generate",
+      "input_schema": {
+        "properties": {
+          "material": {
+            "default": "甲醇",
+            "minLength": 1,
+            "title": "Material",
+            "type": "string"
+          },
+          "quantity": {
+            "default": "100",
+            "title": "Quantity",
+            "type": "string"
+          },
+          "unit": {
+            "default": "吨",
+            "title": "Unit",
+            "type": "string"
+          },
+          "purchaser": {
+            "default": "XX化工有限公司",
+            "title": "Purchaser",
+            "type": "string"
+          },
+          "budget": {
+            "default": "",
+            "title": "Budget",
+            "type": "string"
+          },
+          "method": {
+            "default": "公开招标",
+            "title": "Method",
+            "type": "string"
+          },
+          "deadline": {
+            "default": "20",
+            "title": "Deadline",
+            "type": "string"
+          }
+        },
+        "title": "TenderInput",
+        "type": "object"
+      },
+      "output_keys": [
+        "document",
+        "material",
+        "method"
+      ],
+      "notes": "模板生成，不含模型调用；document 为 Markdown 全文"
+    },
+    {
+      "name": "evaluate_bids",
+      "title": "智能评标",
+      "http": "POST /api/bid/evaluate",
+      "input_schema": {
+        "$defs": {
+          "BidItem": {
+            "description": "单条投标的逐字段契约。\n\n改造前 `evaluate_bids` 直接读 `b[\"price\"]`：少 price 抛 KeyError、price=0 抛\nZeroDivisionError、price 为字符串抛 TypeError —— 三种都被兜成 500 INTERNAL，\n错误码全错；更糟的是负价或未知信用等级不报错，直接算出一个**看起来正常的\n错误排名**。这里把「静默错答案」变成「400 + 精确到字段位置」。",
+            "properties": {
+              "supplier": {
+                "description": "投标人名称",
+                "maxLength": 120,
+                "minLength": 1,
+                "title": "Supplier",
+                "type": "string"
+              },
+              "price": {
+                "description": "报价（元），必须为正",
+                "exclusiveMinimum": 0.0,
+                "maximum": 10000000.0,
+                "title": "Price",
+                "type": "number"
+              },
+              "qualification": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "资质名称，缺省视为无资质",
+                "title": "Qualification"
+              },
+              "credit": {
+                "anyOf": [
+                  {
+                    "enum": [
+                      "AAA",
+                      "AA",
+                      "A",
+                      "BBB"
+                    ],
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "信用等级，只能是四个枚举值之一（未知等级不再静默按 70 分处理）",
+                "title": "Credit"
+              }
+            },
+            "required": [
+              "supplier",
+              "price"
+            ],
+            "title": "BidItem",
+            "type": "object"
+          }
+        },
+        "properties": {
+          "bids": {
+            "description": "投标列表，允许为空（返回无数据提示）",
+            "items": {
+              "$ref": "#/$defs/BidItem"
+            },
+            "maxItems": 200,
+            "title": "Bids",
+            "type": "array"
+          }
+        },
+        "required": [
+          "bids"
+        ],
+        "title": "BidInput",
+        "type": "object"
+      },
+      "output_keys": [
+        "ranking",
+        "advice"
+      ],
+      "notes": "价格分 60% + 商务/资质分 40%；分数由确定性代码计算，不交给模型；本层对每条投标做逐字段校验（supplier 非空、price 为正数、credit ∈ {AAA,AA,A,BBB}），非法入参返回 INVALID_INPUT 而非 500"
+    }
+  ],
+  "error_codes": {
+    "INVALID_INPUT": {
+      "status": 400,
+      "retriable": false,
+      "desc": "入参不满足工具契约，调用方需修正参数"
+    },
+    "NOT_FOUND": {
+      "status": 404,
+      "retriable": false,
+      "desc": "契约合法但业务对象不存在，换标的再试"
+    },
+    "UPSTREAM_UNAVAILABLE": {
+      "status": 503,
+      "retriable": true,
+      "desc": "依赖的模型/数据不可用，可重试或降级"
+    },
+    "INTERNAL": {
+      "status": 500,
+      "retriable": false,
+      "desc": "实现缺陷或输出契约漂移，须人工介入"
+    }
+  }
+}

@@ -1,0 +1,8 @@
+# 生产环境真实配置与证书绝不提交，只保留 .env.prod.example 模板
+.env.prod
+.env.*
+!.env.prod.example
+certs/
+*.pem
+*.key
+pgdata/

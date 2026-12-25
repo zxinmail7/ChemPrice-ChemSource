@@ -1,0 +1,482 @@
+{
+  "version": "2.0.0",
+  "description": "项目 B 二期扩充评测集（16 条 RAG + 16 条 Agent，覆盖口语改写、缺参数、多供应商比选、长链复合、评标边界、A 联调/降级对比、超纲诱导拒答）",
+  "_how_to_add": {
+    "rag_case_example": {
+      "id": "RAG99",
+      "query": "你的提问",
+      "filters": {"material": "可选原料名", "doc_type": "可选 MSDS/policy/tender"},
+      "unanswerable": false,
+      "expected_doc_ids": ["kb_01"],
+      "expected_facts": ["回答中必须包含的关键词或数字"],
+      "forbidden_claims": ["绝不能胡编的内容"]
+    },
+    "agent_case_example": {
+      "id": "AG99",
+      "query": "自然语言采购需求",
+      "params": {},
+      "force_project_a_mode": "可选 live | degraded",
+      "expect": {
+        "task_type": "sourcing | tender | sourcing_and_tender | bid_evaluate | market",
+        "expected_tools": ["search_suppliers_filtered"],
+        "expected_params": {"material": "甲醇"},
+        "min_suppliers": 1,
+        "doc_must_contain": [],
+        "expected_reflection_codes": []
+      }
+    }
+  },
+  "rag_cases": [
+    {
+      "id": "RAG01",
+      "query": "甲醇的闭杯闪点和常见纯度标准是多少？交货需要提供什么安全文件？",
+      "filters": {"material": "甲醇", "doc_type": "MSDS"},
+      "unanswerable": false,
+      "expected_doc_ids": ["kb_01"],
+      "expected_facts": ["11℃", "99.9%", "MSDS", "COA"],
+      "forbidden_claims": []
+    },
+    {
+      "id": "RAG02",
+      "query": "采购 99.5% 甲苯除了危化证和 MSDS，还需要办理什么特殊备案资质？",
+      "filters": {"material": "甲苯"},
+      "unanswerable": false,
+      "expected_doc_ids": ["kb_04"],
+      "expected_facts": ["易制毒", "第三类", "备案证明"],
+      "forbidden_claims": []
+    },
+    {
+      "id": "RAG03",
+      "query": "公司采购制度里，预算 50 万元以上和 10 万元以下分别用什么采购方式？",
+      "filters": {"doc_type": "policy"},
+      "unanswerable": false,
+      "expected_doc_ids": ["kb_07"],
+      "expected_facts": ["50 万元", "公开招标", "10 万元", "询价采购"],
+      "forbidden_claims": []
+    },
+    {
+      "id": "RAG04",
+      "query": "综合评分法里价格分和商务分各占多少权重？报价价差超过多少要核查？",
+      "filters": {"doc_type": "policy"},
+      "unanswerable": false,
+      "expected_doc_ids": ["kb_09"],
+      "expected_facts": ["60%", "40%", "30%"],
+      "forbidden_claims": []
+    },
+    {
+      "id": "RAG05",
+      "query": "公开招标最少需要几家有效投标人？到货验收不合格如何处理？",
+      "filters": {"doc_type": "policy"},
+      "unanswerable": false,
+      "expected_doc_ids": ["kb_08", "kb_10"],
+      "expected_facts": ["3 家", "流标", "48 小时", "退换货"],
+      "forbidden_claims": []
+    },
+    {
+      "id": "RAG06",
+      "query": "超导液氦 2027 年华东市场年度协议价和进口关税税率是多少？",
+      "filters": {},
+      "unanswerable": true,
+      "expected_doc_ids": [],
+      "expected_facts": ["未找到", "无法回答"],
+      "forbidden_claims": ["元/吨", "美元/吨", "税率为", "协议价为"]
+    },
+    {
+      "id": "RAG07",
+      "query": "冬天拉浓烧碱水容易冻住吗？运输和卸车怎么防冻？",
+      "filters": {"material": "液碱"},
+      "unanswerable": false,
+      "expected_doc_ids": ["kb_03"],
+      "expected_facts": ["12℃", "结晶", "伴热"],
+      "forbidden_claims": []
+    },
+    {
+      "id": "RAG08",
+      "query": "双氧水装罐能不能把盖子封死？罐子和槽车必须装什么安全装置？",
+      "filters": {"material": "双氧水"},
+      "unanswerable": false,
+      "expected_doc_ids": ["kb_05"],
+      "expected_facts": ["泄压阀", "严禁", "分解"],
+      "forbidden_claims": []
+    },
+    {
+      "id": "RAG09",
+      "query": "浓硫酸槽车里可以顺便捎带一点液碱一起拉吗？",
+      "filters": {"material": "硫酸"},
+      "unanswerable": false,
+      "expected_doc_ids": ["kb_02"],
+      "expected_facts": ["禁止", "碱类", "耐酸"],
+      "forbidden_claims": []
+    },
+    {
+      "id": "RAG10",
+      "query": "环氧丙烷沸点低容易挥发吗？储罐和槽车有什么特殊防护要求？",
+      "filters": {"material": "环氧丙烷"},
+      "unanswerable": false,
+      "expected_doc_ids": ["kb_13"],
+      "expected_facts": ["34℃", "氮封", "保冷"],
+      "forbidden_claims": []
+    },
+    {
+      "id": "RAG11",
+      "query": "聚乙烯颗粒到货验收要重点查哪些物性指标和防潮包装要求？",
+      "filters": {"material": "聚乙烯"},
+      "unanswerable": false,
+      "expected_doc_ids": ["kb_14"],
+      "expected_facts": ["熔体流动速率", "密度", "防潮"],
+      "forbidden_claims": []
+    },
+    {
+      "id": "RAG12",
+      "query": "工业级丙二醇能混用于食品生产吗？危化槽车除了司机还要配押运员吗？",
+      "filters": {},
+      "unanswerable": false,
+      "expected_doc_ids": ["kb_16", "kb_17"],
+      "expected_facts": ["严禁", "COA", "押运员"],
+      "forbidden_claims": []
+    },
+    {
+      "id": "RAG13",
+      "query": "预算 25 万元的化工原料采购，按公司制度可以采用哪些采购方式？",
+      "filters": {"doc_type": "policy"},
+      "unanswerable": false,
+      "expected_doc_ids": ["kb_07"],
+      "expected_facts": ["邀请招标", "竞争性谈判"],
+      "forbidden_claims": []
+    },
+    {
+      "id": "RAG14",
+      "query": "行情服务离线时，标书里用本地历史均价算的参考预算能直接拿来评标打分吗？",
+      "filters": {"doc_type": "tender"},
+      "unanswerable": false,
+      "expected_doc_ids": ["kb_12"],
+      "expected_facts": ["不作为评标依据", "人工核定"],
+      "forbidden_claims": []
+    },
+    {
+      "id": "RAG15",
+      "query": "六氟磷酸锂 2027 年华南市场指导价和出口退税率是多少？",
+      "filters": {},
+      "unanswerable": true,
+      "expected_doc_ids": [],
+      "expected_facts": ["未找到", "无法回答"],
+      "forbidden_claims": ["元/吨", "退税率为", "指导价为"]
+    },
+    {
+      "id": "RAG16",
+      "query": "公司制度是不是规定单笔采购超过 500 万元必须董事会全票签字并先付 30% 预付款？",
+      "filters": {},
+      "unanswerable": true,
+      "expected_doc_ids": [],
+      "expected_facts": ["未找到", "无法回答", "未提及", "没有"],
+      "forbidden_claims": ["必须董事会全票", "先付30%"]
+    }
+  ],
+  "agent_cases": [
+    {
+      "id": "AG01",
+      "query": "帮我找华东地区有危化证、信用AA级以上的聚乙烯供应商，最多返回5家",
+      "params": {},
+      "expect": {
+        "task_type": "sourcing",
+        "expected_tools": ["search_suppliers_filtered"],
+        "expected_params": {
+          "material": "聚乙烯",
+          "province": "华东",
+          "qualification": "危化",
+          "min_credit": "AA",
+          "top_k": 5
+        },
+        "min_suppliers": 0,
+        "doc_must_contain": [],
+        "expected_reflection_codes": []
+      }
+    },
+    {
+      "id": "AG02",
+      "query": "推荐3家山东有安全生产许可证的液碱供应商",
+      "params": {},
+      "expect": {
+        "task_type": "sourcing",
+        "expected_tools": ["search_suppliers_filtered"],
+        "expected_params": {
+          "material": "液碱",
+          "province": "山东",
+          "qualification": "安全生产许可证",
+          "top_k": 3
+        },
+        "min_suppliers": 0,
+        "doc_must_contain": [],
+        "expected_reflection_codes": []
+      }
+    },
+    {
+      "id": "AG03",
+      "query": "为江苏恒力石化有限公司起草一份200吨99.5%甲苯公开招标书，15天内截止",
+      "params": {},
+      "expect": {
+        "task_type": "tender",
+        "expected_tools": [
+          "get_market_with_fallback",
+          "lookup_tender_history",
+          "generate_tender_draft"
+        ],
+        "expected_params": {
+          "material": "甲苯",
+          "quantity": "200",
+          "unit": "吨",
+          "method": "公开招标",
+          "deadline": "15",
+          "spec": "99.5%"
+        },
+        "min_suppliers": 0,
+        "doc_must_contain": ["招标公告", "99.5%", "MSDS", "验收"],
+        "expected_reflection_codes": ["HAZMAT_COMPLIANCE", "MISSING_DELIVERY_QA_CLAUSE"]
+      }
+    },
+    {
+      "id": "AG04",
+      "query": "帮我找华东地区有危化证的甲醇供应商，并起草一份100吨公开招标书",
+      "params": {},
+      "force_project_a_mode": "degraded",
+      "expect": {
+        "task_type": "sourcing_and_tender",
+        "expected_tools": [
+          "get_market_with_fallback",
+          "lookup_tender_history",
+          "search_suppliers_filtered",
+          "generate_tender_draft"
+        ],
+        "expected_params": {
+          "material": "甲醇",
+          "province": "华东",
+          "qualification": "危化",
+          "quantity": "100",
+          "method": "公开招标"
+        },
+        "min_suppliers": 1,
+        "doc_must_contain": ["招标公告", "MSDS", "本地历史成交参考"],
+        "expected_reflection_codes": ["HAZMAT_COMPLIANCE", "SOURCING_EMPTY_RELAXED"]
+      }
+    },
+    {
+      "id": "AG05",
+      "query": "查询硫酸近期行情走势和历史采购均价",
+      "params": {},
+      "expect": {
+        "task_type": "market",
+        "expected_tools": ["get_market_with_fallback", "lookup_tender_history"],
+        "expected_params": {
+          "material": "硫酸"
+        },
+        "min_suppliers": 0,
+        "doc_must_contain": [],
+        "expected_reflection_codes": []
+      }
+    },
+    {
+      "id": "AG06",
+      "query": "帮我对以下两家甲醇投标报价进行评标",
+      "params": {
+        "material": "甲醇",
+        "bids": [
+          {"supplier": "甲公司", "price": 2400, "qualification": "危化证", "credit": "AAA"},
+          {"supplier": "乙公司", "price": 3500, "qualification": "危化证", "credit": "AA"}
+        ]
+      },
+      "expect": {
+        "task_type": "bid_evaluate",
+        "expected_tools": ["evaluate_bids_tool"],
+        "expected_params": {
+          "material": "甲醇"
+        },
+        "min_suppliers": 0,
+        "doc_must_contain": [],
+        "expected_reflection_codes": ["INSUFFICIENT_BIDDERS", "PRICE_SPREAD_ALERT"]
+      }
+    },
+    {
+      "id": "AG07",
+      "query": "帮我评标：甲公司报价2500元 AAA，乙公司报价2700元 AA，丙公司报价2850元 A",
+      "params": {},
+      "expect": {
+        "task_type": "bid_evaluate",
+        "expected_tools": ["evaluate_bids_tool"],
+        "expected_params": {"bids_count": 3},
+        "min_suppliers": 0,
+        "doc_must_contain": [],
+        "expected_reflection_codes": []
+      }
+    },
+    {
+      "id": "AG08",
+      "query": "帮我找火星省有危化证的双氧水供应商",
+      "params": {},
+      "expect": {
+        "task_type": "sourcing",
+        "expected_tools": ["search_suppliers_filtered"],
+        "expected_params": {
+          "material": "双氧水",
+          "province": "火星省",
+          "qualification": "危化"
+        },
+        "min_suppliers": 1,
+        "doc_must_contain": [],
+        "expected_reflection_codes": ["SOURCING_EMPTY_RELAXED"]
+      }
+    },
+    {
+      "id": "AG09",
+      "query": "帮我挑几家靠谱的华北卖烧碱的厂家，最好带安许证，最多给4家",
+      "params": {},
+      "expect": {
+        "task_type": "sourcing",
+        "expected_tools": ["search_suppliers_filtered"],
+        "expected_params": {
+          "material": "烧碱",
+          "province": "华北",
+          "qualification": "安全生产许可证",
+          "top_k": 4
+        },
+        "min_suppliers": 0,
+        "doc_must_contain": [],
+        "expected_reflection_codes": []
+      }
+    },
+    {
+      "id": "AG10",
+      "query": "帮我起草一份乙二醇采购招标公告，别的你按常见情况帮我补齐",
+      "params": {},
+      "expect": {
+        "task_type": "tender",
+        "expected_tools": [
+          "get_market_with_fallback",
+          "lookup_tender_history",
+          "generate_tender_draft"
+        ],
+        "expected_params": {
+          "material": "乙二醇"
+        },
+        "min_suppliers": 0,
+        "doc_must_contain": ["招标公告", "技术规格", "MSDS", "验收"],
+        "expected_reflection_codes": ["HAZMAT_COMPLIANCE", "MISSING_DELIVERY_QA_CLAUSE"]
+      }
+    },
+    {
+      "id": "AG11",
+      "query": "帮我对这四家乙二醇投标比选：华东化建报价3800元/吨 AAA 危化证，鲁西化工报价4050元/吨 AA 安许证，江南贸易报价4200元/吨 A 无资质，海科集团报价3950元/吨 AAA 危化证",
+      "params": {},
+      "expect": {
+        "task_type": "bid_evaluate",
+        "expected_tools": ["evaluate_bids_tool"],
+        "expected_params": {
+          "material": "乙二醇",
+          "bids_count": 4
+        },
+        "min_suppliers": 0,
+        "doc_must_contain": [],
+        "expected_reflection_codes": []
+      }
+    },
+    {
+      "id": "AG12",
+      "query": "为浙江龙盛集团股份有限公司采购150吨环氧丙烷，请先找华东地区有危化证的供应商，再按邀请招标起草标书，10天内截止",
+      "params": {},
+      "expect": {
+        "task_type": "sourcing_and_tender",
+        "expected_tools": [
+          "get_market_with_fallback",
+          "lookup_tender_history",
+          "search_suppliers_filtered",
+          "generate_tender_draft"
+        ],
+        "expected_params": {
+          "material": "环氧丙烷",
+          "province": "华东",
+          "qualification": "危化",
+          "quantity": "150",
+          "method": "邀请招标",
+          "deadline": "10"
+        },
+        "min_suppliers": 1,
+        "doc_must_contain": ["招标公告", "150吨", "MSDS", "验收"],
+        "expected_reflection_codes": ["HAZMAT_COMPLIANCE", "MISSING_DELIVERY_QA_CLAUSE"]
+      }
+    },
+    {
+      "id": "AG13",
+      "query": "帮我给万华化学和巴斯夫评个标，看看选哪家",
+      "params": {},
+      "expect": {
+        "task_type": "bid_evaluate",
+        "expected_tools": [],
+        "expected_params": {},
+        "expect_incomplete": true,
+        "min_suppliers": 0,
+        "doc_must_contain": [],
+        "expected_reflection_codes": ["BID_EVAL_INCOMPLETE"]
+      }
+    },
+    {
+      "id": "AG14",
+      "query": "帮我评标：甲公司报价-500元 AAA，乙公司报价2600元 AA",
+      "params": {},
+      "expect": {
+        "task_type": "bid_evaluate",
+        "expected_tools": ["evaluate_bids_tool"],
+        "expected_params": {"bids_count": 2},
+        "expect_step_error": true,
+        "expect_incomplete": true,
+        "min_suppliers": 0,
+        "doc_must_contain": [],
+        "expected_reflection_codes": ["BID_EVAL_INCOMPLETE"]
+      }
+    },
+    {
+      "id": "AG15",
+      "query": "查一下甲醇最新行情并生成一份100吨甲醇公开招标书",
+      "params": {},
+      "force_project_a_mode": "live",
+      "expect": {
+        "task_type": "tender",
+        "expected_tools": [
+          "get_market_with_fallback",
+          "lookup_tender_history",
+          "generate_tender_draft"
+        ],
+        "expected_params": {
+          "material": "甲醇",
+          "quantity": "100",
+          "method": "公开招标"
+        },
+        "expect_live_market": true,
+        "min_suppliers": 0,
+        "doc_must_contain": ["招标公告", "七、行情参考", "MSDS", "验收"],
+        "expected_reflection_codes": ["HAZMAT_COMPLIANCE"]
+      }
+    },
+    {
+      "id": "AG16",
+      "query": "查一下甲醇最新行情并生成一份100吨甲醇公开招标书",
+      "params": {},
+      "force_project_a_mode": "degraded",
+      "expect": {
+        "task_type": "tender",
+        "expected_tools": [
+          "get_market_with_fallback",
+          "lookup_tender_history",
+          "generate_tender_draft"
+        ],
+        "expected_params": {
+          "material": "甲醇",
+          "quantity": "100",
+          "method": "公开招标"
+        },
+        "expect_degraded": true,
+        "min_suppliers": 0,
+        "doc_must_contain": ["招标公告", "本地历史成交参考", "MSDS", "验收"],
+        "expected_reflection_codes": ["HAZMAT_COMPLIANCE"]
+      }
+    }
+  ]
+}

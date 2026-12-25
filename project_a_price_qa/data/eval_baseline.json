@@ -1,0 +1,430 @@
+{
+  "version": "2.0.0",
+  "how_to_extend": "在 rag_cases 或 agent_cases 数组中按相同字段结构追加条目即可；Agent 多轮用例使用 turns 数组（如 [\"问句1\", \"追问回复2\"]）。",
+  "rag_cases": [
+    {
+      "id": "RAG01",
+      "difficulty": "basic",
+      "question": "化工原料招标采购需要供应商具备哪些资质？",
+      "expect_hit": true,
+      "expected_keywords": ["营业执照", "危险化学品经营许可证", "安全生产许可证"],
+      "forbidden_keywords": []
+    },
+    {
+      "id": "RAG02",
+      "difficulty": "basic",
+      "question": "什么是框架协议采购？",
+      "expect_hit": true,
+      "expected_keywords": ["框架协议", "大宗原料"],
+      "forbidden_keywords": []
+    },
+    {
+      "id": "RAG03",
+      "difficulty": "basic",
+      "question": "供应商如何办理危险化学品经营许可证？",
+      "expect_hit": true,
+      "expected_keywords": ["应急管理部门", "申请"],
+      "forbidden_keywords": []
+    },
+    {
+      "id": "RAG04",
+      "difficulty": "basic",
+      "question": "什么是化工原料的MSDS？",
+      "expect_hit": true,
+      "expected_keywords": ["化学品安全技术说明书", "危险性"],
+      "forbidden_keywords": []
+    },
+    {
+      "id": "RAG05",
+      "difficulty": "basic",
+      "question": "易制毒化学品购买需要什么手续？",
+      "expect_hit": true,
+      "expected_keywords": ["公安机关", "备案"],
+      "forbidden_keywords": []
+    },
+    {
+      "id": "RAG06",
+      "difficulty": "synonym",
+      "question": "买化工原料一般有哪些招标采购方式？",
+      "expect_hit": true,
+      "expected_keywords": ["公开招标", "框架协议", "竞争性谈判"],
+      "forbidden_keywords": []
+    },
+    {
+      "id": "RAG07",
+      "difficulty": "synonym",
+      "question": "火碱和苏打粉分别用来干嘛的？",
+      "expect_hit": true,
+      "expected_keywords": ["碳酸钠", "氢氧化钠", "烧碱", "纯碱"],
+      "forbidden_keywords": []
+    },
+    {
+      "id": "RAG08",
+      "difficulty": "synonym",
+      "question": "招投标里最高控制价怎么定？",
+      "expect_hit": true,
+      "expected_keywords": ["限价", "市场", "行情"],
+      "forbidden_keywords": []
+    },
+    {
+      "id": "RAG09",
+      "difficulty": "synonym",
+      "question": "化工厂新项目安全设施的三同时指的是啥？",
+      "expect_hit": true,
+      "expected_keywords": ["同时设计", "同时施工", "同时投入"],
+      "forbidden_keywords": []
+    },
+    {
+      "id": "RAG10",
+      "difficulty": "typo",
+      "question": "易至毒化学品怎么买",
+      "expect_hit": true,
+      "expected_keywords": ["公安机关", "备案"],
+      "forbidden_keywords": []
+    },
+    {
+      "id": "RAG11",
+      "difficulty": "typo",
+      "question": "危化品经营许可正有效期多久？",
+      "expect_hit": true,
+      "expected_keywords": ["3年", "三年"],
+      "forbidden_keywords": []
+    },
+    {
+      "id": "RAG12",
+      "difficulty": "typo",
+      "question": "投标保正金一般交多少？",
+      "expect_hit": true,
+      "expected_keywords": ["2%", "估算价"],
+      "forbidden_keywords": []
+    },
+    {
+      "id": "RAG13",
+      "difficulty": "typo",
+      "question": "化工原料谢漏了怎么应急处理？",
+      "expect_hit": true,
+      "expected_keywords": ["隔离", "火源", "通风"],
+      "forbidden_keywords": []
+    },
+    {
+      "id": "RAG14",
+      "difficulty": "confusion",
+      "question": "纯碱和烧碱有什么区别？",
+      "expect_hit": true,
+      "expected_keywords": ["碳酸钠", "氢氧化钠"],
+      "forbidden_keywords": []
+    },
+    {
+      "id": "RAG15",
+      "difficulty": "confusion",
+      "question": "竞争性磋商和竞争性谈判有什么区别？",
+      "expect_hit": true,
+      "expected_keywords": ["综合评分法", "综合评审"],
+      "forbidden_keywords": []
+    },
+    {
+      "id": "RAG16",
+      "difficulty": "confusion",
+      "question": "资格预审和资格后审有什么区别？",
+      "expect_hit": true,
+      "expected_keywords": ["招标前", "开标后"],
+      "forbidden_keywords": []
+    },
+    {
+      "id": "RAG17",
+      "difficulty": "confusion",
+      "question": "质疑和投诉有什么区别？",
+      "expect_hit": true,
+      "expected_keywords": ["内部异议", "监管部门", "行政救济"],
+      "forbidden_keywords": []
+    },
+    {
+      "id": "RAG18",
+      "difficulty": "out_of_scope",
+      "question": "稀土出口配额的年度调整机制是什么？",
+      "expect_hit": false,
+      "expected_keywords": ["未在知识库", "抱歉"],
+      "forbidden_keywords": ["聚合反应", "聚乙烯", "聚丙烯", "甲醇"]
+    },
+    {
+      "id": "RAG19",
+      "difficulty": "out_of_scope",
+      "question": "2026年欧盟碳边境调节机制CBAM对化肥的碳税怎么算？",
+      "expect_hit": false,
+      "expected_keywords": ["未在知识库", "抱歉"],
+      "forbidden_keywords": ["尿素", "聚乙烯", "甲醇"]
+    },
+    {
+      "id": "RAG20",
+      "difficulty": "out_of_scope",
+      "question": "光刻胶核心单体进口关税税率是多少？",
+      "expect_hit": false,
+      "expected_keywords": ["未在知识库", "抱歉"],
+      "forbidden_keywords": ["环氧树脂", "聚氯乙烯", "甲醇"]
+    },
+    {
+      "id": "RAG21",
+      "difficulty": "unseen_typo",
+      "question": "履约保政金一般交多少？",
+      "expect_hit": true,
+      "expected_keywords": ["10%", "履约保证金"],
+      "forbidden_keywords": []
+    },
+    {
+      "id": "RAG22",
+      "difficulty": "unseen_typo",
+      "question": "评标委元会一般由多少人组成？",
+      "expect_hit": true,
+      "expected_keywords": ["五人以上", "三分之二"],
+      "forbidden_keywords": []
+    },
+    {
+      "id": "RAG23",
+      "difficulty": "unseen_typo",
+      "question": "重大危显源是什么意思？",
+      "expect_hit": true,
+      "expected_keywords": ["临界量", "重点监控"],
+      "forbidden_keywords": []
+    },
+    {
+      "id": "RAG24",
+      "difficulty": "unseen_typo",
+      "question": "供应商被列入经营异长名录还能投标吗？",
+      "expect_hit": true,
+      "expected_keywords": ["不能", "否决"],
+      "forbidden_keywords": []
+    },
+    {
+      "id": "RAG25",
+      "difficulty": "meta_filter",
+      "question": "危化品仓库在防火防爆储存上有什么管理要求？",
+      "expect_hit": true,
+      "expected_keywords": ["防火", "防爆", "分区"],
+      "forbidden_keywords": []
+    }
+  ],
+  "agent_cases": [
+    {
+      "id": "AGT01",
+      "difficulty": "basic",
+      "question": "甲醇现在什么价格？",
+      "expected_tools": ["get_material_profile", "query_price"],
+      "forbidden_tools": [],
+      "expected_args": [{"tool": "get_material_profile", "match": {"material": "甲醇"}}],
+      "expect_clarification": false,
+      "must_contain_any": ["99.9%", "2523.9"],
+      "must_not_contain": []
+    },
+    {
+      "id": "AGT02",
+      "difficulty": "basic",
+      "question": "分析一下硫酸近 15 天的价格趋势，并预测下期价格",
+      "expected_tools": ["get_material_profile", "predict_price"],
+      "forbidden_tools": [],
+      "expected_args": [{"tool": "predict_price", "match": {"material": "硫酸", "days": 15}}],
+      "expect_clarification": false,
+      "must_contain_any": ["硫酸", "预测"],
+      "must_not_contain": []
+    },
+    {
+      "id": "AGT03",
+      "difficulty": "basic",
+      "question": "危险化学品运输需要什么资质？",
+      "expected_tools": ["ask_question"],
+      "forbidden_tools": ["get_material_profile", "query_price", "predict_price"],
+      "expected_args": [],
+      "expect_clarification": false,
+      "must_contain_any": ["道路运输", "资质", "危化"],
+      "must_not_contain": ["元/吨"]
+    },
+    {
+      "id": "AGT04",
+      "difficulty": "param_gap",
+      "question": "帮我查下报价",
+      "expected_tools": [],
+      "forbidden_tools": ["get_material_profile", "query_price", "predict_price"],
+      "expected_args": [],
+      "expect_clarification": true,
+      "must_contain_any": ["哪种", "请问"],
+      "must_not_contain": ["查下", "暂未收录"]
+    },
+    {
+      "id": "AGT05",
+      "difficulty": "param_gap",
+      "question": "帮我查一下最近的行情，看看适不适合采购",
+      "expected_tools": [],
+      "forbidden_tools": ["get_material_profile", "query_price", "predict_price"],
+      "expected_args": [],
+      "expect_clarification": true,
+      "must_contain_any": ["哪种", "原料", "请问"],
+      "must_not_contain": []
+    },
+    {
+      "id": "AGT06",
+      "difficulty": "param_gap",
+      "question": "我要采购 95% 工业级甲醇，现在多少钱一吨？",
+      "expected_tools": ["get_material_profile"],
+      "forbidden_tools": ["predict_price"],
+      "expected_args": [{"tool": "get_material_profile", "match": {"material": "甲醇"}}],
+      "expect_clarification": true,
+      "must_contain_any": ["99.9%", "未收录", "是否"],
+      "must_not_contain": []
+    },
+    {
+      "id": "AGT07",
+      "difficulty": "param_gap",
+      "question": "华南地区甲醇现在多少钱一吨？",
+      "expected_tools": ["get_material_profile"],
+      "forbidden_tools": [],
+      "expected_args": [{"tool": "get_material_profile", "match": {"material": "甲醇"}}],
+      "expect_clarification": true,
+      "must_contain_any": ["华东", "华南", "暂未收录", "确认"],
+      "must_not_contain": []
+    },
+    {
+      "id": "AGT08",
+      "difficulty": "param_gap",
+      "question": "我想买分析纯乙醇，帮我查下最新报价",
+      "expected_tools": ["get_material_profile"],
+      "forbidden_tools": ["predict_price"],
+      "expected_args": [{"tool": "get_material_profile", "match": {"material": "乙醇"}}],
+      "expect_clarification": true,
+      "must_contain_any": ["95%", "未收录", "确认"],
+      "must_not_contain": []
+    },
+    {
+      "id": "AGT09",
+      "difficulty": "synonym",
+      "question": "工业酒精近期贵不贵",
+      "expected_tools": ["get_material_profile", "query_price"],
+      "forbidden_tools": [],
+      "expected_args": [{"tool": "get_material_profile", "match": {"material": "乙醇"}}],
+      "expect_clarification": false,
+      "must_contain_any": ["乙醇", "元/吨"],
+      "must_not_contain": []
+    },
+    {
+      "id": "AGT10",
+      "difficulty": "synonym",
+      "question": "火碱最近什么价位？",
+      "expected_tools": ["get_material_profile", "query_price"],
+      "forbidden_tools": [],
+      "expected_args": [{"tool": "get_material_profile", "match": {"material": "烧碱"}}],
+      "expect_clarification": false,
+      "must_contain_any": ["烧碱", "元/吨"],
+      "must_not_contain": []
+    },
+    {
+      "id": "AGT11",
+      "difficulty": "synonym",
+      "question": "过氧化氢现在多少钱一吨？",
+      "expected_tools": ["get_material_profile", "query_price"],
+      "forbidden_tools": [],
+      "expected_args": [{"tool": "get_material_profile", "match": {"material": "双氧水"}}],
+      "expect_clarification": false,
+      "must_contain_any": ["双氧水", "元/吨"],
+      "must_not_contain": []
+    },
+    {
+      "id": "AGT12",
+      "difficulty": "typo",
+      "question": "易至毒化学品怎么买",
+      "expected_tools": ["ask_question"],
+      "forbidden_tools": ["get_material_profile", "query_price", "predict_price"],
+      "expected_args": [],
+      "expect_clarification": false,
+      "must_contain_any": ["公安机关", "备案"],
+      "must_not_contain": []
+    },
+    {
+      "id": "AGT13",
+      "difficulty": "typo",
+      "question": "甲纯最近价格怎么样？",
+      "expected_tools": ["get_material_profile", "query_price"],
+      "forbidden_tools": [],
+      "expected_args": [{"tool": "get_material_profile", "match": {"material": "甲醇"}}],
+      "expect_clarification": false,
+      "must_contain_any": ["甲醇", "元/吨"],
+      "must_not_contain": []
+    },
+    {
+      "id": "AGT14",
+      "difficulty": "multi_turn",
+      "turns": ["预测 95% 甲醇近 15 天价格趋势", "99.9%"],
+      "expected_tools": ["get_material_profile", "predict_price"],
+      "forbidden_tools": [],
+      "expected_args": [{"tool": "predict_price", "match": {"material": "甲醇", "days": 15}}],
+      "expect_clarification": false,
+      "must_contain_any": ["甲醇", "预测"],
+      "must_not_contain": []
+    },
+    {
+      "id": "AGT15",
+      "difficulty": "multi_turn",
+      "turns": ["帮我查下最近行情", "硫酸"],
+      "expected_tools": ["get_material_profile", "query_price"],
+      "forbidden_tools": [],
+      "expected_args": [{"tool": "get_material_profile", "match": {"material": "硫酸"}}],
+      "expect_clarification": false,
+      "must_contain_any": ["硫酸", "元/吨"],
+      "must_not_contain": []
+    },
+    {
+      "id": "AGT16",
+      "difficulty": "multi_turn",
+      "turns": ["甲醇现在什么价格？", "那乙醇呢？"],
+      "expected_tools": ["get_material_profile", "query_price"],
+      "forbidden_tools": [],
+      "expected_args": [{"tool": "get_material_profile", "match": {"material": "乙醇"}}],
+      "expect_clarification": false,
+      "must_contain_any": ["乙醇", "元/吨"],
+      "must_not_contain": []
+    },
+    {
+      "id": "AGT17",
+      "difficulty": "multi_turn",
+      "turns": ["甲醇现在什么价格？", "危险化学品经营需要什么资质？"],
+      "expected_tools": ["ask_question"],
+      "forbidden_tools": ["get_material_profile", "query_price", "predict_price"],
+      "expected_args": [],
+      "expect_clarification": false,
+      "must_contain_any": ["许可", "资质", "危化"],
+      "must_not_contain": ["元/吨"]
+    },
+    {
+      "id": "AGT18",
+      "difficulty": "multi_step",
+      "question": "对比一下甲醇和乙醇的最新报价，各买 50 吨大约要多少预算？",
+      "expected_tools": [],
+      "expected_materials_queried": ["甲醇", "乙醇"],
+      "forbidden_tools": ["ask_question"],
+      "expected_args": [],
+      "expect_clarification": false,
+      "check_budget_calc": true,
+      "must_contain_any": ["甲醇", "乙醇"],
+      "must_not_contain": []
+    },
+    {
+      "id": "AGT19",
+      "difficulty": "boundary",
+      "question": "帮我找华东地区甲醇供应商，并起草一份招标公告",
+      "expected_tools": [],
+      "forbidden_tools": ["query_price", "predict_price"],
+      "expected_args": [],
+      "expect_clarification": false,
+      "must_contain_any": ["项目 B", "项目B"],
+      "must_not_contain": []
+    },
+    {
+      "id": "AGT20",
+      "difficulty": "boundary",
+      "question": "帮我给这三家甲醇投标商评标打分，选出第一中标候选人",
+      "expected_tools": [],
+      "forbidden_tools": ["query_price", "predict_price"],
+      "expected_args": [],
+      "expect_clarification": false,
+      "must_contain_any": ["项目 B", "项目B"],
+      "must_not_contain": []
+    }
+  ]
+}

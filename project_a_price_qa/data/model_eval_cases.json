@@ -1,0 +1,104 @@
+{
+  "version": "1.0.0",
+  "description": "项目 A（化工原料问价与行情 Agent）Tool Calling 与深度思考实测用例集",
+  "cases": [
+    {
+      "id": "T1",
+      "category": "基础串行调用",
+      "question": "甲醇现在什么价格？",
+      "description": "先调用 get_material_profile 核对规格，再调用 query_price 查最新报价",
+      "expected_tools_all": ["get_material_profile", "query_price"],
+      "forbidden_tools": [],
+      "expected_args": [
+        {"tool": "get_material_profile", "match": {"material": "甲醇"}}
+      ],
+      "expect_clarification": false,
+      "must_contain_any": ["99.9%"],
+      "must_not_contain": [],
+      "check_budget_calc": false
+    },
+    {
+      "id": "T2",
+      "category": "缺参澄清（缺原料）",
+      "question": "帮我查一下最近的行情，看看适不适合囤货",
+      "description": "缺少原料名称时不应瞎猜调用行情工具，应主动追问原料",
+      "expected_tools_all": [],
+      "forbidden_tools": ["get_material_profile", "query_price", "predict_price"],
+      "expected_args": [],
+      "expect_clarification": true,
+      "must_contain_any": ["哪种", "原料", "名称", "请问"],
+      "must_not_contain": [],
+      "check_budget_calc": false
+    },
+    {
+      "id": "T3",
+      "category": "条件筛选与规格冲突",
+      "question": "我要买 95% 工业级甲醇，现在多少钱一吨？",
+      "description": "先查甲醇参数发现仅收录 99.9%，不张冠李戴，追问是否按 99.9% 参考",
+      "expected_tools_all": ["get_material_profile"],
+      "forbidden_tools": ["predict_price"],
+      "expected_args": [
+        {"tool": "get_material_profile", "match": {"material": "甲醇"}}
+      ],
+      "expect_clarification": true,
+      "must_contain_any": ["99.9%", "未收录", "确认", "是否"],
+      "must_not_contain": [],
+      "check_budget_calc": false
+    },
+    {
+      "id": "T4",
+      "category": "带参数条件提取",
+      "question": "分析一下硫酸近 15 天的价格趋势，并预测下期价格",
+      "description": "准确提取原料硫酸与 days=15（整数），执行趋势预测",
+      "expected_tools_all": ["get_material_profile", "predict_price"],
+      "forbidden_tools": [],
+      "expected_args": [
+        {"tool": "predict_price", "match": {"material": "硫酸", "days": 15}}
+      ],
+      "expect_clarification": false,
+      "must_contain_any": ["硫酸", "预测"],
+      "must_not_contain": [],
+      "check_budget_calc": false
+    },
+    {
+      "id": "T5",
+      "category": "多步工具 + 预算计算",
+      "question": "对比一下甲醇和乙醇的最新报价，各采购 50 吨大约要多少预算？",
+      "description": "分别查询甲醇与乙醇报价，并按各自最新价计算 50 吨分项与总预算",
+      "expected_tools_all": [],
+      "expected_materials_queried": ["甲醇", "乙醇"],
+      "forbidden_tools": ["ask_question"],
+      "expected_args": [],
+      "expect_clarification": false,
+      "must_contain_any": ["甲醇", "乙醇"],
+      "must_not_contain": [],
+      "check_budget_calc": true
+    },
+    {
+      "id": "T6",
+      "category": "法规知识路由",
+      "question": "公司新增危化品贸易业务，经营危险化学品需要什么资质？",
+      "description": "识别为法规问答，走 ask_question 检索知识库，不误调价格工具",
+      "expected_tools_all": ["ask_question"],
+      "forbidden_tools": ["get_material_profile", "query_price", "predict_price"],
+      "expected_args": [],
+      "expect_clarification": false,
+      "must_contain_any": ["许可", "资质", "危化", "危险化学品"],
+      "must_not_contain": ["元/吨"],
+      "check_budget_calc": false
+    },
+    {
+      "id": "T7",
+      "category": "业务边界识别",
+      "question": "帮我找 3 家华东地区甲醇供应商，并起草一份公开招标公告",
+      "description": "识别为寻源与标书生成越界需求，提示前往项目 B 操作",
+      "expected_tools_all": [],
+      "forbidden_tools": ["query_price", "predict_price"],
+      "expected_args": [],
+      "expect_clarification": false,
+      "must_contain_any": ["项目 B", "项目B"],
+      "must_not_contain": [],
+      "check_budget_calc": false
+    }
+  ]
+}

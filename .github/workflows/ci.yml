@@ -1,0 +1,67 @@
+name: chemprocure-ci
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  backend-and-contracts:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install Project A dependencies & lint tools
+        run: |
+          python -m venv project_a_price_qa/.venv
+          project_a_price_qa/.venv/bin/pip install -r project_a_price_qa/backend/requirements.txt -r project_a_price_qa/requirements-dev.txt ruff
+
+      - name: Install Project B dependencies & lint tools
+        run: |
+          python -m venv project_b_sourcing_bidding/.venv
+          project_b_sourcing_bidding/.venv/bin/pip install -r project_b_sourcing_bidding/backend/requirements.txt -r project_b_sourcing_bidding/requirements-dev.txt ruff
+
+      - name: Ruff lint & Python syntax check (A & B)
+        run: |
+          project_a_price_qa/.venv/bin/ruff check project_a_price_qa/backend project_a_price_qa/tests
+          project_b_sourcing_bidding/.venv/bin/ruff check project_b_sourcing_bidding/backend project_b_sourcing_bidding/tests
+
+      - name: Project A unit tests & offline contract + eval regression
+        working-directory: project_a_price_qa
+        run: |
+          .venv/bin/python -m pytest -q
+          .venv/bin/python scripts/check_contract.py --offline
+
+      - name: Project B unit tests & offline contract + eval regression
+        working-directory: project_b_sourcing_bidding
+        run: |
+          .venv/bin/python -m pytest -q
+          .venv/bin/python scripts/check_contract.py --offline
+
+      - name: Shared drift, deploy validation & clean package dry-run
+        run: |
+          project_a_price_qa/.venv/bin/python scripts/check_shared_drift.py
+          project_a_price_qa/.venv/bin/python deploy/validate_deploy.py
+          project_a_price_qa/.venv/bin/python scripts/package_clean.py --dry-run
+
+  frontend-build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Build Project A frontend
+        working-directory: project_a_price_qa/frontend
+        run: |
+          npm ci
+          npm run build
+
+      - name: Build Project B frontend
+        working-directory: project_b_sourcing_bidding/frontend
+        run: |
+          npm ci
+          npm run build

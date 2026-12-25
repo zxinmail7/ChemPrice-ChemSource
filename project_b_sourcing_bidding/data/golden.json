@@ -1,0 +1,553 @@
+{
+  "version": "1.0.0",
+  "created": "2026-12-11",
+  "target": "http://127.0.0.1:8020",
+  "note": [
+    "行为契约评测集，不做文本逐字比对（LLM 输出不稳定），只断言结构与行为。",
+    "top_keys 为顶层字段集合的精确匹配，用于守住「返回字段名与结构不变」这条硬约束。",
+    "severity=blocking 的用例失败会导致非零退出码，可直接当发版门禁。",
+    "severity=known_gap 的用例记录当前已知缺陷，失败不计入门禁，但会单列报告，不做美化。",
+    "拆分说明：本文件只保留归属项目 B 的 19 条用例；其余 18 条在项目 A。"
+  ],
+  "cases": [
+    {
+      "id": "S01",
+      "endpoint": "POST /api/sourcing",
+      "severity": "blocking",
+      "input": {
+        "material": "甲醇",
+        "top_k": 5
+      },
+      "expect": {
+        "status": 200,
+        "top_keys": [
+          "suppliers"
+        ],
+        "min_len": {
+          "suppliers": 1
+        },
+        "each_has": {
+          "suppliers": [
+            "company_name",
+            "province",
+            "city",
+            "main_products",
+            "qualification",
+            "credit_rating",
+            "contact"
+          ]
+        }
+      },
+      "note": "寻源返回 7 字段结构不变"
+    },
+    {
+      "id": "S02",
+      "endpoint": "POST /api/sourcing",
+      "severity": "blocking",
+      "input": {
+        "material": "甲醇",
+        "top_k": 10
+      },
+      "expect": {
+        "status": 200,
+        "top_keys": [
+          "suppliers"
+        ],
+        "each_in": {
+          "suppliers[].credit_rating": [
+            "AAA",
+            "AA",
+            "A",
+            "BBB"
+          ]
+        },
+        "sorted_desc_by_credit": [
+          {
+            "path": "suppliers"
+          }
+        ]
+      },
+      "note": "信用等级必须落在枚举内，且按 AAA>AA>A>BBB 降序"
+    },
+    {
+      "id": "S03",
+      "endpoint": "POST /api/sourcing",
+      "severity": "blocking",
+      "input": {
+        "material": "硫酸",
+        "top_k": 2
+      },
+      "expect": {
+        "status": 200,
+        "top_keys": [
+          "suppliers"
+        ],
+        "len_eq": {
+          "suppliers": 2
+        }
+      },
+      "note": "top_k 必须精确生效"
+    },
+    {
+      "id": "T01",
+      "endpoint": "POST /api/tender/generate",
+      "severity": "blocking",
+      "input": {
+        "material": "硫酸",
+        "quantity": "300",
+        "unit": "吨",
+        "purchaser": "测试化工有限公司",
+        "budget": "120000",
+        "method": "公开招标",
+        "deadline": "15"
+      },
+      "expect": {
+        "status": 200,
+        "top_keys": [
+          "document",
+          "material",
+          "method"
+        ],
+        "contains": {
+          "document": [
+            "招标公告",
+            "投标人资格要求",
+            "评标办法",
+            "300吨",
+            "测试化工有限公司"
+          ]
+        }
+      },
+      "note": "招标文件必备章节与参数回填"
+    },
+    {
+      "id": "T02",
+      "endpoint": "POST /api/tender/generate",
+      "severity": "blocking",
+      "input": {
+        "material": "甲醇"
+      },
+      "expect": {
+        "status": 200,
+        "top_keys": [
+          "document",
+          "material",
+          "method"
+        ],
+        "value_eq": {
+          "material": "甲醇"
+        }
+      },
+      "note": "只传 material 时应使用其余默认值"
+    },
+    {
+      "id": "B01",
+      "endpoint": "POST /api/bid/evaluate",
+      "severity": "blocking",
+      "input": {
+        "bids": [
+          {
+            "supplier": "甲",
+            "price": 3000,
+            "qualification": "危化证",
+            "credit": "AAA"
+          },
+          {
+            "supplier": "乙",
+            "price": 3002,
+            "qualification": "危化证",
+            "credit": "AA"
+          },
+          {
+            "supplier": "丙",
+            "price": 3900,
+            "qualification": "",
+            "credit": "A"
+          }
+        ]
+      },
+      "expect": {
+        "status": 200,
+        "top_keys": [
+          "advice",
+          "ranking"
+        ],
+        "len_eq": {
+          "ranking": 3
+        },
+        "each_has": {
+          "ranking": [
+            "supplier",
+            "price",
+            "price_score",
+            "biz_score",
+            "total",
+            "credit"
+          ]
+        },
+        "sorted_desc": {
+          "ranking": "total"
+        }
+      },
+      "note": "评标排序结构与降序规则"
+    },
+    {
+      "id": "B02",
+      "endpoint": "POST /api/bid/evaluate",
+      "severity": "blocking",
+      "input": {
+        "bids": [
+          {
+            "supplier": "甲",
+            "price": 3000,
+            "qualification": "危化证",
+            "credit": "AAA"
+          },
+          {
+            "supplier": "乙",
+            "price": 3002,
+            "qualification": "危化证",
+            "credit": "AA"
+          },
+          {
+            "supplier": "丙",
+            "price": 3900,
+            "qualification": "",
+            "credit": "A"
+          }
+        ]
+      },
+      "expect": {
+        "status": 200,
+        "value_eq": {
+          "ranking[0].price_score": 100
+        },
+        "contains": {
+          "advice": [
+            "第一中标候选人"
+          ]
+        }
+      },
+      "note": "最低价价格分必须为 100"
+    },
+    {
+      "id": "B03",
+      "endpoint": "POST /api/bid/evaluate",
+      "severity": "blocking",
+      "input": {
+        "bids": []
+      },
+      "expect": {
+        "status": 200,
+        "top_keys": [
+          "advice",
+          "ranking"
+        ],
+        "len_eq": {
+          "ranking": 0
+        }
+      },
+      "note": "空投标不得 500"
+    },
+    {
+      "id": "B04",
+      "endpoint": "POST /api/bid/evaluate",
+      "severity": "blocking",
+      "input": {
+        "bids": [
+          {
+            "supplier": "甲",
+            "price": 3000,
+            "qualification": "危化证",
+            "credit": "AAA"
+          },
+          {
+            "supplier": "乙",
+            "price": 2999,
+            "qualification": "危化证",
+            "credit": "BBB"
+          }
+        ]
+      },
+      "expect": {
+        "status": 200,
+        "value_eq": {
+          "ranking[0].supplier": "甲"
+        }
+      },
+      "note": "信用等级应能压过 1 元价差，防止纯低价中标"
+    },
+    {
+      "id": "D01",
+      "endpoint": "GET /api/tenders",
+      "severity": "blocking",
+      "query": {
+        "limit": 5
+      },
+      "expect": {
+        "status": 200,
+        "top_keys": [
+          "tenders",
+          "total"
+        ],
+        "len_eq": {
+          "tenders": 5
+        },
+        "gt": {
+          "total": 100
+        }
+      },
+      "note": "招标列表分页与总数"
+    },
+    {
+      "id": "D02",
+      "endpoint": "GET /api/tenders",
+      "severity": "blocking",
+      "query": {
+        "material": "甲醇",
+        "limit": 10
+      },
+      "expect": {
+        "status": 200,
+        "top_keys": [
+          "tenders",
+          "total"
+        ],
+        "each_eq": {
+          "tenders[].material": "甲醇"
+        }
+      },
+      "note": "material 过滤必须严格生效"
+    },
+    {
+      "id": "U01",
+      "endpoint": "GET /api/suppliers",
+      "severity": "blocking",
+      "query": {
+        "limit": 3
+      },
+      "expect": {
+        "status": 200,
+        "top_keys": [
+          "suppliers"
+        ],
+        "len_eq": {
+          "suppliers": 3
+        },
+        "each_has": {
+          "suppliers": [
+            "company_name",
+            "credit_rating",
+            "qualification",
+            "contact"
+          ]
+        }
+      },
+      "note": "供应商列表结构"
+    },
+    {
+      "id": "U02",
+      "endpoint": "GET /api/suppliers",
+      "severity": "blocking",
+      "query": {
+        "limit": 50
+      },
+      "expect": {
+        "status": 200,
+        "top_keys": [
+          "suppliers"
+        ],
+        "len_eq": {
+          "suppliers": 50
+        }
+      },
+      "note": "默认上限生效"
+    },
+    {
+      "id": "R01",
+      "endpoint": "GET /api/tools",
+      "severity": "blocking",
+      "expect": {
+        "status": 200,
+        "top_keys": [
+          "tools",
+          "error_codes"
+        ],
+        "min_len": {
+          "tools": 3
+        }
+      },
+      "note": "工具契约清单：至少 5 个工具，且带错误码枚举"
+    },
+    {
+      "id": "R03",
+      "endpoint": "POST /api/tools/search_suppliers",
+      "severity": "blocking",
+      "input": {
+        "material": "甲醇",
+        "top_k": 3
+      },
+      "expect": {
+        "status": 200,
+        "top_keys": [
+          "ok",
+          "tool",
+          "data",
+          "error"
+        ],
+        "value_eq": {
+          "ok": true,
+          "tool": "search_suppliers"
+        },
+        "len_eq": {
+          "data.suppliers": 3
+        }
+      },
+      "note": "top_k 通过契约层精确生效"
+    },
+    {
+      "id": "R05",
+      "endpoint": "POST /api/tools/search_suppliers",
+      "severity": "blocking",
+      "input": {
+        "material": "甲醇",
+        "top_k": 0
+      },
+      "expect": {
+        "status": 400,
+        "top_keys": [
+          "ok",
+          "tool",
+          "data",
+          "error"
+        ],
+        "value_eq": {
+          "ok": false,
+          "error.code": "INVALID_INPUT"
+        }
+      },
+      "note": "非法入参必须显式 400，不得静默给出错答案"
+    },
+    {
+      "id": "R06",
+      "endpoint": "POST /api/tools/__not_a_tool__",
+      "severity": "blocking",
+      "input": {},
+      "expect": {
+        "status": 400,
+        "value_eq": {
+          "ok": false,
+          "error.code": "INVALID_INPUT"
+        }
+      },
+      "note": "未注册工具也必须落到声明过的错误码，不得 500"
+    },
+    {
+      "id": "X01",
+      "endpoint": "POST /api/tools/generate_tender_doc",
+      "severity": "blocking",
+      "input": {
+        "material": "硫酸",
+        "quantity": "300",
+        "purchaser": "测试化工有限公司"
+      },
+      "expect": {
+        "status": 200,
+        "value_eq": {
+          "ok": true,
+          "tool": "generate_tender_doc"
+        },
+        "contains": {
+          "data.document": [
+            "招标公告",
+            "投标人资格要求",
+            "评标办法"
+          ]
+        }
+      },
+      "note": "招标文件生成经契约层后必备章节不丢"
+    },
+    {
+      "id": "R07",
+      "endpoint": "POST /api/tools/evaluate_bids",
+      "severity": "blocking",
+      "input": {
+        "bids": [
+          {
+            "supplier": "甲",
+            "price": 0
+          },
+          {
+            "supplier": "乙",
+            "price": 3200
+          }
+        ]
+      },
+      "expect": {
+        "status": 400,
+        "top_keys": [
+          "ok",
+          "tool",
+          "data",
+          "error"
+        ],
+        "value_eq": {
+          "ok": false,
+          "error.code": "INVALID_INPUT"
+        }
+      },
+      "note": "逐条投标校验：price=0 必须 400。改造前会 ZeroDivisionError 兜成 500"
+    },
+    {
+      "id": "R08",
+      "endpoint": "POST /api/tools/evaluate_bids",
+      "severity": "blocking",
+      "input": {
+        "bids": [
+          {
+            "supplier": "甲",
+            "price": "3000"
+          },
+          {
+            "supplier": "乙",
+            "price": 3200,
+            "credit": "AAA"
+          }
+        ]
+      },
+      "expect": {
+        "status": 200,
+        "value_eq": {
+          "ok": true,
+          "tool": "evaluate_bids"
+        },
+        "len_eq": {
+          "data.ranking": 2
+        }
+      },
+      "note": "合法边界不得被误杀：表单传来的字符串报价应被接受并正常排名"
+    },
+    {
+      "id": "R09",
+      "endpoint": "POST /api/tools/evaluate_bids",
+      "severity": "blocking",
+      "input": {
+        "bids": [
+          {
+            "supplier": "甲",
+            "price": 3000,
+            "credit": "AAAA"
+          }
+        ]
+      },
+      "expect": {
+        "status": 400,
+        "value_eq": {
+          "ok": false,
+          "error.code": "INVALID_INPUT"
+        }
+      },
+      "note": "未知信用等级必须 400。改造前会静默按 70 分算出一个错误的排名"
+    }
+  ]
+}

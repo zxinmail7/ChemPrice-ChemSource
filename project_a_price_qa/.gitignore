@@ -1,0 +1,28 @@
+# ===== 项目 A 独立 .gitignore（可单独拆仓使用）=====
+
+# 本机配置与密钥（只提交 .env.example）
+.env
+.env.*
+!.env.example
+
+# 运行态产物：追踪日志 / 会话库 / 行情备份
+logs/
+data/trace/
+data/runtime/
+*.db
+*.db-wal
+*.db-shm
+data/cleaned/*.bak.*
+
+# 构建产物与依赖
+frontend/dist/
+frontend/node_modules/
+node_modules/
+
+# Python 缓存与虚拟环境
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/

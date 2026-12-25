@@ -1,0 +1,7 @@
+# 项目 B 运行依赖（Python 3.9+，核心版本已锁定；可选 LLM / LangGraph / PostgreSQL 见 pyproject.toml）
+fastapi==0.115.6
+uvicorn==0.34.0
+pydantic==2.10.6
+pandas==2.2.3
+httpx==0.27.2
+python-dotenv==1.0.1

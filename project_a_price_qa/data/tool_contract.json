@@ -1,0 +1,115 @@
+{
+  "tools": [
+    {
+      "name": "ask_question",
+      "title": "智能问答（法规/业务）",
+      "http": "POST /api/chat",
+      "input_schema": {
+        "properties": {
+          "question": {
+            "description": "用户问题",
+            "minLength": 1,
+            "title": "Question",
+            "type": "string"
+          },
+          "history": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "多轮历史，按时间正序",
+            "title": "History"
+          },
+          "top_k": {
+            "default": 3,
+            "description": "检索条数",
+            "maximum": 10,
+            "minimum": 1,
+            "title": "Top K",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "question"
+        ],
+        "title": "AskInput",
+        "type": "object"
+      },
+      "output_keys": [
+        "answer",
+        "sources",
+        "mode"
+      ],
+      "notes": "mode ∈ {data(价格直答), rule(检索原文兜底), llm(模型生成)}；sources 元素在 data 模式下无 score 键，属既有行为，未改动"
+    },
+    {
+      "name": "predict_price",
+      "title": "价格预测",
+      "http": "POST /api/price/predict",
+      "input_schema": {
+        "properties": {
+          "material": {
+            "description": "原料名",
+            "minLength": 1,
+            "title": "Material",
+            "type": "string"
+          },
+          "days": {
+            "default": 30,
+            "description": "回看天数",
+            "maximum": 365,
+            "minimum": 5,
+            "title": "Days",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "material"
+        ],
+        "title": "PriceInput",
+        "type": "object"
+      },
+      "output_keys": [
+        "material",
+        "latest",
+        "avg",
+        "trend",
+        "change_pct",
+        "predict_next",
+        "history",
+        "advice"
+      ],
+      "notes": "线性外推；未知原料在此层归一为 NOT_FOUND，不再返回双形态"
+    }
+  ],
+  "error_codes": {
+    "INVALID_INPUT": {
+      "status": 400,
+      "retriable": false,
+      "desc": "入参不满足工具契约，调用方需修正参数"
+    },
+    "NOT_FOUND": {
+      "status": 404,
+      "retriable": false,
+      "desc": "契约合法但业务对象不存在，换标的再试"
+    },
+    "UPSTREAM_UNAVAILABLE": {
+      "status": 503,
+      "retriable": true,
+      "desc": "依赖的模型/数据不可用，可重试或降级"
+    },
+    "INTERNAL": {
+      "status": 500,
+      "retriable": false,
+      "desc": "实现缺陷或输出契约漂移，须人工介入"
+    }
+  }
+}

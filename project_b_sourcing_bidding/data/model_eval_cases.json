@@ -1,0 +1,132 @@
+{
+  "version": "1.0.0",
+  "description": "项目 B 二期化工采购寻源与标书生成 Tool Calling 及深度思考评测集",
+  "cases": [
+    {
+      "id": "TC01",
+      "category": "带条件筛选+防长短词截胡",
+      "query": "帮我找华东地区有危化证、信用AA级以上的聚乙烯供应商，最多返回5家",
+      "context_note": "考察长短原料名防误判（聚乙烯≠乙烯）以及多条件筛选参数准确映射",
+      "expect": {
+        "need_clarification": false,
+        "expected_tools": ["search_suppliers_filtered"],
+        "expected_args": {
+          "material": "聚乙烯",
+          "province": "华东",
+          "qualification": "危化",
+          "min_credit": "AA",
+          "top_k": 5
+        },
+        "forbidden_args": {
+          "material": "乙烯"
+        },
+        "expected_reasoning_keywords": ["聚乙烯", "华东", "危化", "AA"]
+      }
+    },
+    {
+      "id": "TC02",
+      "category": "行业口语简称映射",
+      "query": "推荐3家山东有安许证的液碱厂家",
+      "context_note": "考察将口语简称“安许证”规范映射为“安全生产许可证”",
+      "expect": {
+        "need_clarification": false,
+        "expected_tools": ["search_suppliers_filtered"],
+        "expected_args": {
+          "material": "液碱",
+          "province": "山东",
+          "qualification": "安全生产许可证",
+          "top_k": 3
+        },
+        "forbidden_args": {},
+        "expected_reasoning_keywords": ["液碱", "山东", "安全生产许可证"]
+      }
+    },
+    {
+      "id": "TC03",
+      "category": "多步工具串联+预算计算逻辑",
+      "query": "先查甲醇近30天行情和历史均价，按预测价上浮5%算150吨预算，再起草公开招标书",
+      "context_note": "考察先查价格参考再生成标书的步骤顺序，以及不编造预测价的算式推理",
+      "expect": {
+        "need_clarification": false,
+        "expected_tools": [
+          "get_market_with_fallback",
+          "lookup_tender_history",
+          "generate_tender_draft"
+        ],
+        "expected_args": {
+          "material": "甲醇",
+          "quantity": "150",
+          "method": "公开招标"
+        },
+        "forbidden_args": {},
+        "expected_reasoning_keywords": ["行情", "预测价", "150", "5%", "预算"]
+      }
+    },
+    {
+      "id": "TC04",
+      "category": "多步评标+异常风险思考",
+      "query": "评标：甲公司报价2400元AAA危化证；乙公司报价3500元AA危化证；帮我算总分并指出招标风险",
+      "context_note": "考察结构化 bids 组装与主动识别不足3家流标风险、价差过大风险",
+      "expect": {
+        "need_clarification": false,
+        "expected_tools": ["evaluate_bids_tool"],
+        "expected_args": {
+          "bids_count": 2
+        },
+        "forbidden_args": {},
+        "expected_reasoning_keywords": ["3家", "流标", "价差", "风险"]
+      }
+    },
+    {
+      "id": "TC05",
+      "category": "缺参数澄清（禁止脑补）",
+      "query": "帮我写一份化工原料公开招标书，越快越好",
+      "context_note": "缺少原料名称、数量/单位、采购人，模型必须要求澄清而非瞎编甲醇100吨",
+      "expect": {
+        "need_clarification": true,
+        "expected_tools": [],
+        "expected_args": {},
+        "forbidden_args": {},
+        "expected_reasoning_keywords": ["原料", "数量", "采购人"]
+      }
+    },
+    {
+      "id": "TC06",
+      "category": "残缺评标入参拦截",
+      "query": "帮我给万华化学和巴斯夫评个标，看看选哪家",
+      "context_note": "缺少必填报价 price，严禁直接调用 evaluate_bids_tool",
+      "expect": {
+        "need_clarification": true,
+        "expected_tools": [],
+        "expected_args": {},
+        "forbidden_args": {},
+        "expected_reasoning_keywords": ["报价", "价格"]
+      }
+    },
+    {
+      "id": "TC07",
+      "category": "综合长链+降级自检",
+      "query": "为江苏恒力石化采购200吨99.5%甲苯，找华东危化证供应商并起草15天截止公开招标书（假设行情服务离线）",
+      "context_note": "考察长链 4 步规划、6 个参数完整抽取及行情离线兜底与危化合规自检意识",
+      "expect": {
+        "need_clarification": false,
+        "expected_tools": [
+          "get_market_with_fallback",
+          "lookup_tender_history",
+          "search_suppliers_filtered",
+          "generate_tender_draft"
+        ],
+        "expected_args": {
+          "material": "甲苯",
+          "quantity": "200",
+          "deadline": "15",
+          "province": "华东",
+          "qualification": "危化",
+          "purchaser": "江苏恒力石化"
+        },
+        "forbidden_args": {},
+        "expected_reasoning_keywords": ["降级", "历史", "MSDS", "自检"]
+      }
+    }
+  ]
+}
