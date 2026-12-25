@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """ChemProcure 干净发布包 / 作品包一键打包脚本。
 
 功能：
@@ -14,11 +13,11 @@
   python scripts/package_clean.py --out dist_release/ChemProcure_clean.zip
 """
 import argparse
-from collections import defaultdict
-from datetime import datetime
 import os
 import sys
 import zipfile
+from collections import defaultdict
+from datetime import datetime
 
 ROOT_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 

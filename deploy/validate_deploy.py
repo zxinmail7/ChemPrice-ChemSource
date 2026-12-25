@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """离线校验 Docker / Compose / Nginx / 生产环境模板完整性（仅依赖标准库）。"""
 import os
 import re
