@@ -68,7 +68,7 @@ cd backend
 | GET / POST | `/api/cost`、`/api/cost/reset` | 成本归因（reset 受 `ADMIN_API_TOKEN` 保护） |
 | GET | `/api/trace/stats` | 留痕统计 |
 
-字段说明见 [docs/接口契约.md](docs/接口契约.md) 与 [docs/工具契约.md](docs/工具契约.md)（历史过程评测稿已归档至 `docs/eval_history/`；`docs/screenshots/07-components.png` 等早期截图需人工确认是否替换为新版 React 界面截图）。
+字段说明见 [docs/接口契约.md](docs/接口契约.md) 与 [docs/工具契约.md](docs/工具契约.md)（历史过程评测稿已归档至 `docs/eval_history/`；最新浅色/暗黑双主题 React 界面截图见 `docs/screenshots/react-a-price-demo.png` 与 `docs/screenshots/react-a-price-dark.png`）。
 
 ## 五、测试
 

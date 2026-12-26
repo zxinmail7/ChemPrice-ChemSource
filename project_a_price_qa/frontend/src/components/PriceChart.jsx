@@ -78,14 +78,19 @@ export default function PriceChart({ forecast }) {
     const W = 540
     const H = 228
     const padL = 48
-    const padR = 20
+    const padR = 26
     const padT = 36
     const padB = 34
     const plotW = W - padL - padR
     const plotH = H - padT - padB
 
-    const xOf = (idx) =>
-      padL + (idx / Math.max(allPoints.length - 1, 1)) * plotW
+    const histW = hasForecast ? plotW * 0.84 : plotW
+    const xOf = (idx) => {
+      if (hasForecast && idx >= histPoints.length) {
+        return padL + plotW
+      }
+      return padL + (idx / Math.max(histPoints.length - 1, 1)) * histW
+    }
     const yOf = (val) =>
       padT + plotH - ((val - minVal) / span) * plotH
 
@@ -241,7 +246,7 @@ export default function PriceChart({ forecast }) {
 
         {/* Floating callout for Latest */}
         <g
-          transform={`translate(${Math.min(Math.max(chart.lastHistCoord.x, chart.padL + 42), chart.W - 88)}, ${Math.max(chart.lastHistCoord.y - 34, 6)})`}
+          transform={`translate(${Math.min(Math.max(chart.lastHistCoord.x - (chart.lastForecastCoord ? 28 : 0), chart.padL + 42), chart.W - 134)}, ${Math.max(chart.lastHistCoord.y - 36, 6)})`}
         >
           <rect x="-38" y="0" width="76" height="28" rx="6" className="chart-callout-box" />
           <text x="0" y="11" textAnchor="middle" className="chart-callout-label">
@@ -255,7 +260,7 @@ export default function PriceChart({ forecast }) {
         {/* Floating callout for Forecast */}
         {chart.lastForecastCoord && (
           <g
-            transform={`translate(${Math.min(chart.lastForecastCoord.x - 10, chart.W - 58)}, ${Math.max(chart.lastForecastCoord.y - 34, 6)})`}
+            transform={`translate(${Math.min(chart.lastForecastCoord.x, chart.W - 44)}, ${Math.max(chart.lastForecastCoord.y - 36, 6)})`}
           >
             <rect x="-38" y="0" width="76" height="28" rx="6" className="chart-callout-box forecast" />
             <text x="0" y="11" textAnchor="middle" className="chart-callout-label">

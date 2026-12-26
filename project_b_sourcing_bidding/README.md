@@ -88,7 +88,7 @@ cd backend
 | GET / POST | `/api/tools`、`/api/tools/{name}` | 工具契约清单与统一调用 |
 | GET | `/api/trace/stats` | 留痕统计 |
 
-字段说明见 [docs/接口契约.md](docs/接口契约.md)、[docs/工具契约.md](docs/工具契约.md) 与 [docs/二期Agent契约.md](docs/二期Agent契约.md)（原旧版 Vue 前端已归档至仓库根目录 `_archive/frontend_legacy_vue/`；`docs/screenshots/07-components.png` 等早期截图需人工确认是否替换为新版 React 界面截图）。
+字段说明见 [docs/接口契约.md](docs/接口契约.md)、[docs/工具契约.md](docs/工具契约.md) 与 [docs/二期Agent契约.md](docs/二期Agent契约.md)（原旧版 Vue 前端已归档至仓库根目录 `_archive/frontend_legacy_vue/`；最新浅色/暗黑双主题 React 界面截图见 `docs/screenshots/react-b-debug-composite.png` 与 `docs/screenshots/react-b-tender-dark.png`）。
 
 ## 六、测试
 

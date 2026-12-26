@@ -32,15 +32,19 @@ flowchart LR
   - `ChemSource` 采用 `Plan-and-Solve + Reflection`，自动补全危化品 MSDS/运输资质、验收条款与《招标投标法》20 日截止期合规检查，评标打分全部由确定性公式计算。
 - **长任务断点续跑与成本归因**：`ChemSource` 内置 SQLite `task_runs` / `task_steps` 持久化，单步失败后可携 `run_id + resume=true` 跳过已完成步骤；双端支持离线规则模式（Token=0）与云端 API 实测 Token 成本归因。
 - **架构扩展对照**：提供 `ChemPrice` 最小 **MCP Server**（`backend/mcp_server.py`）、`ChemSource` 最小 **LangGraph** 状态图对照编排（`backend/langgraph_workflow.py`）以及双端 **PostgreSQL + 窗口函数实战 SQL** 迁移脚本。
-- **工程质量与测试门禁**：双端共计 **110 项自动化单元测试全绿**（`ChemPrice` 49 + `ChemSource` 61），配齐工具契约校验、跨项目协议漂移检查（`scripts/check_shared_drift.py`）、GitHub Actions CI 与一键干净打包脚本（`scripts/package_clean.py`）。
+- **工程质量与测试门禁**：双端共计 **111 项自动化单元测试全绿**（`ChemPrice` 49 + `ChemSource` 62），配齐工具契约校验、跨项目协议漂移检查（`scripts/check_shared_drift.py`）、GitHub Actions CI 全绿门禁与一键干净打包脚本（`scripts/package_clean.py`）。
 
 ---
 
-## 界面预览
+## 界面预览（浅色 / 暗黑双主题工作台）
 
-| ChemPrice（行情问价与规格核对） | ChemSource（调试视角：Plan → Solve → Reflection） |
+| ChemPrice · 浅色模式（行情走势与单点预测） | ChemPrice · 暗黑模式（钴蓝双主题自适应） |
 | :---: | :---: |
-| ![ChemPrice](project_a_price_qa/docs/screenshots/react-a-price-demo.png) | ![ChemSource](project_b_sourcing_bidding/docs/screenshots/react-b-debug-composite.png) |
+| ![ChemPrice Light](project_a_price_qa/docs/screenshots/react-a-price-demo.png) | ![ChemPrice Dark](project_a_price_qa/docs/screenshots/react-a-price-dark.png) |
+
+| ChemSource · 浅色调试视角（供应商比选 + Plan-and-Solve） | ChemSource · 暗黑模式（结构化标书预览与 Reflection 自检） |
+| :---: | :---: |
+| ![ChemSource Light](project_b_sourcing_bidding/docs/screenshots/react-b-debug-composite.png) | ![ChemSource Dark](project_b_sourcing_bidding/docs/screenshots/react-b-tender-dark.png) |
 
 ---
 
