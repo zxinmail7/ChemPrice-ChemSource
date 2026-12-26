@@ -11,6 +11,7 @@ import time
 
 import agent_planner
 import agent_reflector
+import llm_client
 import observability
 import session_store
 import usage_meter
@@ -22,6 +23,7 @@ from engine_handlers import (
     _empty_result,
     _enhance_tender_document,
     execute_step,
+    synthesize_llm_summary,
 )
 
 __all__ = [
@@ -152,7 +154,9 @@ def stream_run(
                     "output_summary": cached.get("output_summary") or {},
                 }
             else:
-                step_rec, context_patch, err_msg = execute_step(step_def, ext, ctx, warnings)
+                step_rec, context_patch, err_msg = execute_step(
+                    step_def, ext, ctx, warnings, query=q, mode=mode
+                )
                 if step_rec["status"] == "error":
                     has_step_error = True
                 if active_run_id:
@@ -230,6 +234,24 @@ def stream_run(
         )
 
         yield ("reflection", reflection)
+
+        if mode == "llm" and llm_client.is_configured() and isinstance(result, dict):
+            synth_started = time.perf_counter()
+            llm_summary = synthesize_llm_summary(q, task_type, ext, result, reflection)
+            synth_ms = round((time.perf_counter() - synth_started) * 1000, 2)
+            trace.span(
+                name="synthesize_summary",
+                input_data={"task_type": task_type, "query_len": len(q)},
+                output_data={"generated": bool(llm_summary), "length": len(llm_summary or "")},
+                duration_ms=synth_ms,
+                status="ok" if llm_summary else "skipped",
+                node_type="llm",
+            )
+            if llm_summary:
+                meta = dict(result.get("meta") or {})
+                meta["llm_summary"] = llm_summary
+                meta["llm_model"] = llm_client.status().get("model") or ""
+                result["meta"] = meta
 
         usage_summary = usage_meter.end(tier=mode)
         usage_ended = True

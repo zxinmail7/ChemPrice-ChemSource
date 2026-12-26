@@ -1,9 +1,12 @@
 # -*- coding: utf-8 -*-
 """项目 B 执行引擎单步调度与结果拼装模块（拆分自 agent_engine.py）。"""
 from datetime import datetime
+import json
+import re
 import time
 
 import agent_tools
+import llm_client
 
 _RESULT_TYPE_MAP = {
     "sourcing_and_tender": "composite",
@@ -110,7 +113,191 @@ def _default_reflection(enable_reflection):
     }
 
 
-def execute_step(step_def, ext, ctx, warnings):
+def _llm_enrich_tender_custom_clauses(doc, query, ext):
+    """接入真实 LLM 时，依据用户原话提取非标/个性化采购要求并写入标书定制小节。
+
+    仅补充定制技术与商务要求，不篡改报价、预算估算公式与法定危化/20日红线；
+    未配置 LLM 或调用失败时静默返回原标书，保证离线兜底零回归。
+    """
+    q = (query or "").strip()
+    if not q or not doc or not llm_client.is_configured():
+        return doc, False
+
+    material = (ext.get("material") or "").strip() or "目标化工原料"
+    messages = [
+        {
+            "role": "system",
+            "content": (
+                "你是资深化工采购与招投标法务专家。"
+                "请阅读采购人的原始需求，提取其中除基础品名/数量/地区/公开招标方式之外的【个性化或非标要求】"
+                "（例如：分批交付、槽车/夜班卸货、第三方SGS/CMA检测报告、指定纯度或杂质指标、包装要求、付款/账期、质保售后等）。\n"
+                "输出规则：\n"
+                "1. 若存在个性化要求，请输出 2～6 条规范的招标条款（每行以 `- **条款主题**：具体要求` 开头），"
+                "逐条落实用户原话中的所有特殊要求，语言严谨专业，严禁编造具体金额、供应商名称或虚假国标号。\n"
+                "2. 不要输出 Markdown 标题（不要 # / ## / ###），不要解释说明。\n"
+                "3. 若用户需求仅包含常规品名、数量、地区、危化证和标书起草，没有任何额外个性化要求，请仅输出 `NONE`。"
+            ),
+        },
+        {
+            "role": "user",
+            "content": f"采购标的：{material}\n采购人原始需求：{q}",
+        },
+    ]
+    res = llm_client.chat(messages, temperature=0.25, json_mode=False, timeout=20)
+    if not res.get("ok"):
+        return doc, False
+
+    raw = (res.get("content") or "").strip()
+    if not raw or raw.upper().startswith("NONE") or raw in ("无", "无额外要求"):
+        return doc, False
+
+    cleaned_lines = []
+    for line in raw.splitlines():
+        s = line.strip()
+        if not s or s.startswith("#") or s.startswith("```"):
+            continue
+        if not s.startswith("- "):
+            s = f"- {s.lstrip('•*0123456789.、 ')}"
+        cleaned_lines.append(s)
+
+    if not cleaned_lines:
+        return doc, False
+
+    custom_block = (
+        "### 采购人定制技术与商务要求（AI 依据需求定制）\n"
+        + "\n".join(cleaned_lines[:8])
+        + "\n\n"
+    )
+    if "### 采购人定制技术与商务要求" in doc:
+        return doc, False
+    if "## 六、联系方式" in doc:
+        return doc.replace("## 六、联系方式", f"{custom_block}## 六、联系方式", 1), True
+    return f"{doc.rstrip()}\n\n{custom_block}", True
+
+
+def synthesize_llm_summary(query, task_type, ext, result, reflection):
+    """接入真实 LLM 时，基于已落库/工具查得的真实事实生成自然语言采购综合分析。
+
+    严格以工具结果为唯一事实来源（不编造报价与企业名）；离线或调用失败返回 None，
+    前端自动回退至结构化 3 点摘要。
+    """
+    q = (query or "").strip()
+    if not q or not isinstance(result, dict) or not llm_client.is_configured():
+        return None
+
+    suppliers = result.get("suppliers") or []
+    top_suppliers = [
+        {
+            "name": s.get("company_name"),
+            "province": s.get("province"),
+            "credit": s.get("credit_level"),
+            "qualification": s.get("qualification"),
+        }
+        for s in suppliers[:4]
+    ]
+
+    market = result.get("market") or {}
+    market_brief = None
+    if market.get("available") and isinstance(market.get("market"), dict):
+        prof = market["market"].get("profile") or {}
+        fc = market["market"].get("forecast") or {}
+        market_brief = {
+            "source": "ChemPrice 实时联调",
+            "latest_price": prof.get("latest_price"),
+            "unit": prof.get("unit") or "吨",
+            "predict_next": fc.get("predict_next"),
+            "trend": fc.get("trend"),
+        }
+    elif market.get("degraded"):
+        market_brief = {
+            "source": "行情服务降级（本地历史标案兜底）",
+            "degrade_message": market.get("degrade_message"),
+        }
+
+    hist = result.get("tender_history") or {}
+    hist_brief = (
+        {
+            "record_count": hist.get("record_count"),
+            "avg_unit_price": hist.get("avg_unit_price"),
+            "common_unit": hist.get("common_unit"),
+            "common_specs": (hist.get("common_specs") or [])[:3],
+        }
+        if hist.get("found")
+        else None
+    )
+
+    eval_res = result.get("evaluation") or {}
+    eval_brief = None
+    if isinstance(eval_res, dict) and eval_res.get("ranking"):
+        eval_brief = {
+            "advice": eval_res.get("advice"),
+            "top_candidates": [
+                {
+                    "supplier": r.get("supplier"),
+                    "price": r.get("price"),
+                    "total": r.get("total"),
+                    "qualification": r.get("qualification"),
+                    "disqualified": r.get("disqualified", False),
+                }
+                for r in (eval_res.get("ranking") or [])[:4]
+            ],
+        }
+
+    refl_issues = [
+        {
+            "code": i.get("code"),
+            "severity": i.get("severity"),
+            "message": i.get("message"),
+            "auto_fixed": i.get("auto_fixed"),
+        }
+        for i in ((reflection or {}).get("issues") or [])[:5]
+    ]
+
+    grounding = {
+        "task_type": task_type,
+        "material": ext.get("material"),
+        "region": ext.get("province"),
+        "quantity": ext.get("quantity"),
+        "unit": ext.get("unit"),
+        "matched_supplier_count": len(suppliers) if result.get("suppliers") is not None else None,
+        "top_suppliers": top_suppliers,
+        "market": market_brief,
+        "tender_history": hist_brief,
+        "evaluation": eval_brief,
+        "tender_generated": bool(result.get("document")),
+        "custom_clauses_embedded": "采购人定制技术与商务要求" in (result.get("document") or ""),
+        "reflection_issues": refl_issues,
+    }
+
+    messages = [
+        {
+            "role": "system",
+            "content": (
+                "你是 ChemSource 资深化工采购与供应链合规顾问。"
+                "请严格依据提供的【真实执行结果 JSON】直接回复采购人的具体需求。\n"
+                "要求：\n"
+                "1. 结合用户原话里的个性化诉求（如交付方式、第三方检测、价格时机、合规资质、评标取舍）给出有针对性的专业建议，"
+                "语言自然清晰、像资深采购顾问，不要机械照抄固定模板。\n"
+                "2. 输出 3～4 条精炼要点（每条以 `- **小标题**：内容` 开头，总字数 160～320 字），重点突出决策建议与合规提醒。\n"
+                "3. 严禁编造任何未在 JSON 中出现的企业名称、价格数字、信用等级或检测标准。"
+            ),
+        },
+        {
+            "role": "user",
+            "content": (
+                f"采购人原始提问：{q}\n\n"
+                f"真实执行结果 JSON：\n{json.dumps(grounding, ensure_ascii=False)}"
+            ),
+        },
+    ]
+    res = llm_client.chat(messages, temperature=0.35, json_mode=False, timeout=20)
+    if not res.get("ok"):
+        return None
+    text = (res.get("content") or "").strip()
+    return re.sub(r"^```(?:markdown)?\s*|\s*```$", "", text).strip() or None
+
+
+def execute_step(step_def, ext, ctx, warnings, query="", mode="rule_fallback"):
     """执行单个计划步骤，返回 (step_rec, context_patch, error_message)。"""
     tool_name = step_def["tool"]
     started = time.perf_counter()
@@ -248,6 +435,11 @@ def execute_step(step_def, ext, ctx, warnings):
                     ctx.get("market_res"),
                     ctx.get("tender_hist"),
                 )
+                custom_enriched = False
+                if mode == "llm" and llm_client.is_configured():
+                    enhanced_doc, custom_enriched = _llm_enrich_tender_custom_clauses(
+                        enhanced_doc, query, ext
+                    )
                 ctx["document"] = enhanced_doc
                 ctx["tender_meta"] = {
                     "material": draft.get("material", mat),
@@ -255,11 +447,15 @@ def execute_step(step_def, ext, ctx, warnings):
                 }
                 context_patch["document"] = enhanced_doc
                 context_patch["tender_meta"] = ctx["tender_meta"]
-                summary = f"已生成「{mat}」招标文件初稿（{len(enhanced_doc)} 字）"
+                summary = (
+                    f"已生成「{mat}」招标文件初稿（{len(enhanced_doc)} 字"
+                    f"{'，已按需求补充定制条款' if custom_enriched else ''}）"
+                )
                 output_summary = {
                     "material": ctx["tender_meta"]["material"],
                     "method": ctx["tender_meta"]["method"],
                     "doc_length": len(enhanced_doc),
+                    "custom_clauses_added": custom_enriched,
                 }
 
         elif tool_name == "evaluate_bids_tool":

@@ -32,7 +32,7 @@ flowchart LR
   - `ChemSource` 采用 `Plan-and-Solve + Reflection`，自动补全危化品 MSDS/运输资质、验收条款与《招标投标法》20 日截止期合规检查，评标打分全部由确定性公式计算。
 - **长任务断点续跑与成本归因**：`ChemSource` 内置 SQLite `task_runs` / `task_steps` 持久化，单步失败后可携 `run_id + resume=true` 跳过已完成步骤；双端支持离线规则模式（Token=0）与云端 API 实测 Token 成本归因。
 - **架构扩展对照**：提供 `ChemPrice` 最小 **MCP Server**（`backend/mcp_server.py`）、`ChemSource` 最小 **LangGraph** 状态图对照编排（`backend/langgraph_workflow.py`）以及双端 **PostgreSQL + 窗口函数实战 SQL** 迁移脚本。
-- **工程质量与测试门禁**：双端共计 **111 项自动化单元测试全绿**（`ChemPrice` 49 + `ChemSource` 62），配齐工具契约校验、跨项目协议漂移检查（`scripts/check_shared_drift.py`）、GitHub Actions CI 全绿门禁与一键干净打包脚本（`scripts/package_clean.py`）。
+- **工程质量与测试门禁**：双端共计 **112 项自动化单元测试全绿**（`ChemPrice` 49 + `ChemSource` 63），配齐工具契约校验、跨项目协议漂移检查（`scripts/check_shared_drift.py`）、GitHub Actions CI 全绿门禁与一键干净打包脚本（`scripts/package_clean.py`）。
 
 ---
 

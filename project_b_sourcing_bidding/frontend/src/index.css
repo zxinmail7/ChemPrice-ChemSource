@@ -869,10 +869,55 @@ code {
   50% { opacity: 0.4; transform: scale(0.75); }
 }
 
+.bot-card-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+
 .bot-headline {
-  margin: 0 0 10px;
+  margin: 0;
   font-size: 14px;
   font-weight: 600;
+  color: var(--text);
+}
+
+.llm-model-badge {
+  flex-shrink: 0;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--primary-soft);
+  border: 1px solid var(--primary-soft-border);
+  color: var(--primary-text);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.5;
+}
+
+.llm-summary-block {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  font-size: 13.8px;
+  line-height: 1.72;
+  color: var(--text-secondary);
+}
+
+.llm-p {
+  margin: 0;
+}
+
+.llm-ul {
+  margin: 0;
+  padding-left: 19px;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.llm-summary-block strong {
   color: var(--text);
 }
 

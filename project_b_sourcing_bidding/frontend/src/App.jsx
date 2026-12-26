@@ -185,9 +185,63 @@ function buildSummaryPoints(result) {
   return points;
 }
 
+function renderInlineBold(text) {
+  const parts = String(text || '').split(/(\*\*[^*]+\*\*)/g);
+  return parts.map((seg, i) => {
+    if (seg.startsWith('**') && seg.endsWith('**') && seg.length > 4) {
+      return <strong key={i}>{seg.slice(2, -2)}</strong>;
+    }
+    return <React.Fragment key={i}>{seg}</React.Fragment>;
+  });
+}
+
+function renderLlmSummary(text) {
+  const lines = String(text || '')
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter(Boolean);
+  if (lines.length === 0) return null;
+
+  const blocks = [];
+  let bullets = [];
+  const flushBullets = (key) => {
+    if (bullets.length > 0) {
+      blocks.push(
+        <ul key={key} className="llm-ul">
+          {bullets.map((b, bi) => (
+            <li key={bi}>{renderInlineBold(b)}</li>
+          ))}
+        </ul>
+      );
+      bullets = [];
+    }
+  };
+
+  lines.forEach((line, idx) => {
+    if (/^[-•*]\s+/.test(line)) {
+      bullets.push(line.replace(/^[-•*]\s+/, ''));
+    } else if (/^\d+[.、]\s+/.test(line)) {
+      bullets.push(line.replace(/^\d+[.、]\s+/, ''));
+    } else {
+      flushBullets(`ul-${idx}`);
+      blocks.push(
+        <p key={`p-${idx}`} className="llm-p">
+          {renderInlineBold(line)}
+        </p>
+      );
+    }
+  });
+  flushBullets('ul-end');
+  return blocks;
+}
+
 function formatMessagePlainText(msg) {
   const lines = [];
   if (msg.result?.headline) lines.push(msg.result.headline);
+  if (msg.result?.meta?.llm_summary) {
+    lines.push('', msg.result.meta.llm_summary);
+    return lines.join('\n');
+  }
   const pts = buildSummaryPoints(msg.result);
   pts.forEach((p, idx) => {
     lines.push(`${idx + 1}. ${p.label}：${p.text}`);
@@ -724,19 +778,32 @@ export default function App() {
                       </div>
 
                       <div className="bot-card">
-                        <p className="bot-headline">
-                          {m.result?.headline || '已完成本次采购寻源与方案整理：'}
-                        </p>
+                        <div className="bot-card-head">
+                          <p className="bot-headline">
+                            {m.result?.headline || '已完成本次采购寻源与方案整理：'}
+                          </p>
+                          {m.result?.meta?.llm_summary && (
+                            <span className="llm-model-badge">
+                              {m.result?.meta?.llm_model || 'LLM'} 综合分析
+                            </span>
+                          )}
+                        </div>
 
-                        {summaryPoints.length > 0 && (
-                          <ol className="summary-ol">
-                            {summaryPoints.map((pt, pIdx) => (
-                              <li key={pIdx}>
-                                <strong>{pt.label}：</strong>
-                                <span>{pt.text}</span>
-                              </li>
-                            ))}
-                          </ol>
+                        {m.result?.meta?.llm_summary ? (
+                          <div className="llm-summary-block">
+                            {renderLlmSummary(m.result.meta.llm_summary)}
+                          </div>
+                        ) : (
+                          summaryPoints.length > 0 && (
+                            <ol className="summary-ol">
+                              {summaryPoints.map((pt, pIdx) => (
+                                <li key={pIdx}>
+                                  <strong>{pt.label}：</strong>
+                                  <span>{pt.text}</span>
+                                </li>
+                              ))}
+                            </ol>
+                          )
                         )}
 
                         {m.result?.market?.degraded && (

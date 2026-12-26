@@ -251,3 +251,89 @@ def test_planner_colloquial_bid_intent_and_llm_guardrails(monkeypatch):
     assert plan["extracted_params"]["top_k"] == 4
 
 
+def test_llm_custom_tender_clauses_summary_and_pricing(monkeypatch):
+    """接入 LLM 时自动补充定制标书条款、生成采购综合分析，并按单价折算费用。"""
+    monkeypatch.setenv("LLM_API_KEY", "fake-deepseek-key")
+    monkeypatch.setenv("LLM_BASE_URL", "https://api.deepseek.com/v1")
+    monkeypatch.setenv("LLM_MODEL", "deepseek-chat")
+    monkeypatch.setenv("LLM_PRICE_IN_PER_M", "2")
+    monkeypatch.setenv("LLM_PRICE_OUT_PER_M", "8")
+
+    def fake_chat(messages, temperature=0.2, json_mode=False, timeout=None):
+        sys_msg = (messages[0].get("content") or "") if messages else ""
+        if json_mode:
+            return {
+                "ok": True,
+                "content": "{}",
+                "parsed": {
+                    "task_type": "sourcing_and_tender",
+                    "extracted_params": {
+                        "material": "甲醇",
+                        "province": "华东",
+                        "qualification": "危险化学品经营许可证",
+                        "quantity": "100",
+                        "unit": "吨",
+                        "method": "公开招标",
+                    },
+                    "outline": ["寻源筛选", "起草标书"],
+                    "issues": [],
+                    "summary": "语义合规复核通过",
+                },
+                "error": None,
+                "detail": None,
+                "usage": {"prompt_tokens": 300, "completion_tokens": 120, "total_tokens": 420},
+            }
+        if "个性化或非标要求" in sys_msg:
+            content = (
+                "- **分批槽车交付**：供应商须支持按采购人排产计划分批危化品槽车送货至指定厂区储罐。\n"
+                "- **第三方权威质检**：每批次交付均须随车提供第三方 SGS 出具的甲醇纯度与水分检测报告。"
+            )
+            return {
+                "ok": True,
+                "content": content,
+                "parsed": None,
+                "error": None,
+                "detail": None,
+                "usage": {"prompt_tokens": 260, "completion_tokens": 90, "total_tokens": 350},
+            }
+        return {
+            "ok": True,
+            "content": (
+                "- **供应商策略**：华东已匹配持危化证候选商，建议优先对接 AA 级企业并核实槽车运力。\n"
+                "- **定制条款落实**：已在招标书正文补充「分批槽车交付」与「第三方 SGS 质检报告」硬性条款。"
+            ),
+            "parsed": None,
+            "error": None,
+            "detail": None,
+            "usage": {"prompt_tokens": 400, "completion_tokens": 110, "total_tokens": 510},
+        }
+
+    # 同步通过 usage_meter.observe 记账以模拟真实 llm_client.chat 记账行为
+    import usage_meter
+
+    def metered_fake_chat(messages, temperature=0.2, json_mode=False, timeout=None):
+        res = fake_chat(messages, temperature=temperature, json_mode=json_mode, timeout=timeout)
+        usage_meter.observe(usage=res.get("usage"), model="deepseek-chat", latency_ms=120.0)
+        return res
+
+    monkeypatch.setattr(llm_client, "chat", metered_fake_chat)
+
+    res = agent_engine.run(
+        "帮我找华东地区有危化证的甲醇供应商，起草一份100吨公开招标书，要求供应商支持分批槽车交付，并提供第三方SGS检测报告"
+    )
+    assert res["ok"] is True
+    assert res["mode"] == "llm"
+    doc = res["result"]["document"]
+    assert "采购人定制技术与商务要求" in doc
+    assert "分批" in doc and "SGS" in doc
+    assert "MSDS" in doc  # 危化品合规红线不受影响
+    meta = res["result"]["meta"]
+    assert "llm_summary" in meta and "SGS" in meta["llm_summary"]
+    assert meta["llm_model"] == "deepseek-chat"
+    tu = meta["turn_usage"]
+    assert tu["total_tokens"] > 0
+    assert tu["priced"] is True
+    assert tu["cost_cny"] > 0
+
+
+

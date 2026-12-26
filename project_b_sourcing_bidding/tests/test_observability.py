@@ -78,6 +78,10 @@ def test_llm_generation_tracks_prompt_and_tokens(monkeypatch, tmp_path):
                 "extracted_params": {"material": "甲醇", "quantity": "100"},
                 "outline": ["一、项目概况", "二、资格要求"],
             }, ensure_ascii=False)
+        elif "个性化或非标要求" in sys_msg:
+            content = "NONE"
+        elif "资深化工采购与供应链合规顾问" in sys_msg:
+            content = "- **标书建议**：已完成 100 吨甲醇公开招标初稿，请核定预算与危化资质条款。"
         else:
             content = json.dumps({"extra_issues": [], "review_note": "ok"}, ensure_ascii=False)
         return 200, {
@@ -91,12 +95,13 @@ def test_llm_generation_tracks_prompt_and_tokens(monkeypatch, tmp_path):
 
     rows = _read_obs_records(tmp_path)
     rec = rows[-1]
-    assert rec["tokens"]["prompt_tokens"] == 240
-    assert rec["tokens"]["completion_tokens"] == 70
-    assert rec["tokens"]["total_tokens"] == 310
+    # 完整 4 阶段 LLM 链路：Plan + 定制标书条款检查 + Reflection 语义复核 + 综合采购分析
+    assert rec["tokens"]["prompt_tokens"] == 480
+    assert rec["tokens"]["completion_tokens"] == 140
+    assert rec["tokens"]["total_tokens"] == 620
 
     gen_nodes = [n for n in rec["nodes"] if n["type"] == "generation"]
-    assert len(gen_nodes) == 2
+    assert len(gen_nodes) == 4
     assert isinstance(gen_nodes[0]["input"], list) and len(gen_nodes[0]["input"]) == 2
     assert gen_nodes[0]["output"] is not None
 
