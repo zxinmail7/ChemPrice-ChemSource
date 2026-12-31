@@ -358,8 +358,8 @@
           "material": "乙二醇"
         },
         "min_suppliers": 0,
-        "doc_must_contain": ["招标公告", "技术规格", "MSDS", "验收"],
-        "expected_reflection_codes": ["HAZMAT_COMPLIANCE", "MISSING_DELIVERY_QA_CLAUSE"]
+        "doc_must_contain": ["招标公告", "技术规格", "验收"],
+        "expected_reflection_codes": ["MISSING_DELIVERY_QA_CLAUSE"]
       }
     },
     {

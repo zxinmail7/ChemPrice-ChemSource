@@ -50,3 +50,9 @@ htmlcov/
 Thumbs.db
 
 _archive/
+
+*.key
+*.pem
+*.log
+review_bundle.txt
+

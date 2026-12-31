@@ -80,20 +80,23 @@ def sourcing_node(state: ProcurementState) -> ProcurementState:
     suppliers = sres.get("suppliers") or []
     qual = ext.get("qualification")
     if not suppliers and sres.get("unfiltered_count", 0) > 0:
-        is_statutory = agent_reflector._is_hazmat(mat) or bool(
-            qual and any(k in qual for k in ("危化", "危险化学品", "安全", "安许"))
+        hazmat = agent_reflector._is_hazmat(mat)
+        # 资质防绕过：危化品放宽检索时强制使用「危险化学品经营许可证」，禁止被 ISO9001 等非危化资质替代
+        relax_qual = "危险化学品经营许可证" if hazmat else qual
+        is_statutory = hazmat or bool(
+            relax_qual and any(k in relax_qual for k in ("危化", "危险化学品", "安全", "安许"))
         )
-        if qual:
+        if relax_qual:
             relaxed = agent_tools.search_suppliers_filtered(
-                mat, top_k=ext.get("top_k", 5), qualification=qual
+                mat, top_k=ext.get("top_k", 5), qualification=relax_qual
             )
             suppliers = relaxed.get("suppliers") or []
             if suppliers:
                 notes.append(
-                    f"寻源放宽：已保留法定资质「{qual}」仅放宽地区/信用，返回「{mat}」持证供应商 {len(suppliers)} 家"
+                    f"寻源放宽：已保留法定资质「{relax_qual}」仅放宽地区/信用，返回「{mat}」持证供应商 {len(suppliers)} 家"
                 )
             elif is_statutory:
-                notes.append(f"合规红线：「{mat}」全库无持有「{qual}」供应商，拒绝放宽法定资质")
+                notes.append(f"合规红线：「{mat}」全库无持有「{relax_qual}」供应商，拒绝放宽法定资质")
         elif not is_statutory:
             relaxed = agent_tools.search_suppliers_filtered(mat, top_k=ext.get("top_k", 5))
             suppliers = relaxed.get("suppliers") or []

@@ -149,3 +149,20 @@ def test_phase1_endpoints_unchanged():
     r2 = client.post("/api/tender/generate", json={"material": "硫酸"})
     assert r2.status_code == 200
     assert set(r2.json().keys()) == {"document", "material", "method"}
+
+
+def test_tenders_with_nan_does_not_500(monkeypatch):
+    import pandas as pd
+
+    df_nan = pd.DataFrame([
+        {"material": "甲醇", "win_amount": float("nan"), "remark": None},
+        {"material": "甲醇", "win_amount": 128000.0, "remark": "正常"},
+    ])
+    monkeypatch.setitem(main.DATA, "tenders", df_nan)
+
+    resp = client.get("/api/tenders?material=甲醇&limit=10")
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["total"] == 2
+    assert body["tenders"][0]["win_amount"] is None
+

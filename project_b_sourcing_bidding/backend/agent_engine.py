@@ -7,6 +7,7 @@
   - agent_engine.py    ：薄编排循环 stream_run() / run()，保持固定 8 键返回兼容
 """
 from datetime import datetime
+import math
 import time
 
 import agent_planner
@@ -34,6 +35,19 @@ __all__ = [
     "_empty_result",
     "_default_reflection",
 ]
+
+
+def _sanitize_nan(obj):
+    """递归清洗字典/列表中的 float NaN（及 Inf），转为 None 以保证 allow_nan=False 严格序列化安全。"""
+    if isinstance(obj, float):
+        return None if (math.isnan(obj) or math.isinf(obj)) else obj
+    if isinstance(obj, dict):
+        return {k: _sanitize_nan(v) for k, v in obj.items()}
+    if isinstance(obj, list):
+        return [_sanitize_nan(v) for v in obj]
+    if isinstance(obj, tuple):
+        return [_sanitize_nan(v) for v in obj]
+    return obj
 
 
 def stream_run(
@@ -267,7 +281,7 @@ def stream_run(
             }
             result["meta"] = meta
 
-        final_payload = {
+        final_payload = _sanitize_nan({
             "ok": True,
             "mode": mode,
             "task_type": task_type,
@@ -276,7 +290,7 @@ def stream_run(
             "reflection": reflection,
             "result": result,
             "warnings": warnings,
-        }
+        })
         final_summary = {
             "ok": True,
             "result_type": result.get("result_type"),

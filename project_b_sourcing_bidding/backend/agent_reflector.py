@@ -26,6 +26,16 @@ _HAZMAT_MATERIALS = {
     "苯酚", "磷酸", "甲基丙烯酸甲酯",
 }
 
+_NON_HAZMAT_EXCLUSIONS = {
+    "纯碱", "钛白粉", "聚乙烯", "聚丙烯", "聚氯乙烯",
+    "尿素", "甘油", "碳酸钙", "乙二醇",
+}
+
+_HAZMAT_KEYWORDS = (
+    "氯", "氨", "氟", "苯", "酸", "碱", "醛", "酮",
+    "酯", "胺", "醚", "硝基", "氰", "过氧",
+)
+
 _PRECURSOR_MATERIALS = {"硫酸", "盐酸", "甲苯", "丙酮"}
 
 
@@ -49,9 +59,16 @@ def _is_hazmat(material):
     mat = (material or "").strip()
     if not mat:
         return False
+    if mat in _NON_HAZMAT_EXCLUSIONS:
+        return False
+    for ex in _NON_HAZMAT_EXCLUSIONS:
+        if ex in mat and not any(h in mat.replace(ex, "") for h in _HAZMAT_KEYWORDS):
+            return False
     if mat in _HAZMAT_MATERIALS:
         return True
-    return any(h in mat for h in _HAZMAT_MATERIALS)
+    if any(h in mat for h in _HAZMAT_MATERIALS if h not in _NON_HAZMAT_EXCLUSIONS):
+        return True
+    return any(kw in mat for kw in _HAZMAT_KEYWORDS)
 
 
 def _is_precursor(material):
@@ -273,20 +290,24 @@ def _check_and_relax_sourcing(plan, step_logs, updated_result, warnings, issues,
         return
 
     top_k = min(5, int(ext.get("top_k") or 10))
-    qual = (ext.get("qualification") or "").strip() or None
+    orig_qual = (ext.get("qualification") or "").strip() or None
     prov = (ext.get("province") or "").strip() or None
     min_credit = (ext.get("min_credit") or "").strip() or None
 
+    hazmat = _is_hazmat(mat)
+    # 资质防绕过：危化品放宽检索时强制锁定为「危险化学品经营许可证」，禁止被 ISO9001 等非危化资质替代
+    qual = "危险化学品经营许可证" if hazmat else orig_qual
+
     # 法定安全/危化资质红线：当标的为危化品或用户明确要求危化/安许资质时，严禁清空资质推荐无证企业
-    is_statutory = _is_hazmat(mat) or bool(
+    is_statutory = hazmat or bool(
         qual and any(k in qual for k in ("危化", "危险化学品", "安全", "安许"))
     )
 
     relaxed = None
     relax_desc = ""
 
-    # 1. 优先保留资质要求，仅放宽地区 / 信用等级
-    if qual and (prov or min_credit):
+    # 1. 优先保留/强制法定资质要求，仅放宽地区 / 信用等级（或纠正危化品的非危化资质筛选）
+    if qual and (prov or min_credit or (hazmat and orig_qual != qual)):
         if prov and min_credit:
             cand = agent_tools.search_suppliers_filtered(
                 mat, top_k=top_k, province=prov, qualification=qual
@@ -554,6 +575,14 @@ def reflect(plan, step_logs, result, warnings, mode="rule_fallback"):
     except Exception as exc:  # noqa: BLE001
         refl_mode = "rule"
         _append_warning(warnings, f"自检过程出现非致命异常，已保留原结果：{type(exc).__name__}")
+        issues.append(_issue(
+            "REFLECTION_CRASHED",
+            "error",
+            "reflection",
+            "自检过程异常，合规校验未完成，请人工复核后再发标",
+            auto_fixed=False,
+            fix_note=f"异常类型：{type(exc).__name__}",
+        ))
 
     if not checked_items:
         checked_items.append("基础输出完整性检查")

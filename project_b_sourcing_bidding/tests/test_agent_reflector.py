@@ -202,3 +202,25 @@ def test_reflect_composite_json_safe(monkeypatch):
 
     dumped = json.dumps(res, ensure_ascii=False, allow_nan=False)
     assert "甲醇" in dumped
+
+
+def test_reflect_crash_blocks_approval(monkeypatch):
+    import agent_reflector
+
+    def _boom(*args, **kwargs):
+        raise RuntimeError("simulated crash")
+
+    monkeypatch.setattr(agent_reflector, "_check_and_fix_document", _boom)
+    warnings = []
+    refl, _ = agent_reflector.reflect(
+        {"task_type": "tender", "extracted_params": {"material": "甲醇"}},
+        [],
+        {"document": "# 招标公告"},
+        warnings,
+    )
+    assert refl["passed"] is False
+    assert any(
+        i["code"] == "REFLECTION_CRASHED" and i["severity"] == "error" and not i["auto_fixed"]
+        for i in refl["issues"]
+    )
+

@@ -243,12 +243,13 @@ def list_tenders(material: Optional[str] = None, limit: int = Query(50, ge=1, le
     df = DATA["tenders"]
     if material:
         df = df[df["material"] == material]
-    return {"tenders": df.head(limit).to_dict("records"), "total": len(df)}
+    records = json.loads(df.head(limit).to_json(orient="records", force_ascii=False))
+    return {"tenders": records, "total": len(df)}
 
 
 @app.get("/api/suppliers")
 def list_suppliers(limit: int = Query(50, ge=1, le=200)):
-    records = DATA["suppliers"].head(limit).to_dict("records")
+    records = json.loads(DATA["suppliers"].head(limit).to_json(orient="records", force_ascii=False))
     return {"suppliers": agents.mask_supplier_records(records)}
 
 
